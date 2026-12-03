@@ -1,60 +1,99 @@
+#include <Arduino.h>
 #include <HX711.h>
 
-constexpr int HX711_DATA_PIN  = 25;
-constexpr int HX711_CLOCK_PIN = 26;
-constexpr int TARE_SAMPLES = 10;
+constexpr int DATA_PIN = 25;
+constexpr int CLOCK_PIN = 26;
+
+constexpr long PLACE_COUNTS  = 3000;
+constexpr long REMOVE_COUNTS = 1500;
+constexpr int CONFIRM_SAMPLES = 3;
 
 HX711 scale;
-long offset = 0;
-bool hasTared = false;
 
-bool tarePad() {
-    long sum = 0;
+float emptyBaseline;
+float cycleBaseline;
+float meanResponse;
+unsigned long loadedSamples;
+unsigned long cycleNumber = 0;
 
-    for (int i = 0; i < TARE_SAMPLES; ++i) {
-        if (!scale.wait_ready_timeout(1000)) {
-            Serial.println("Tare failed: HX711 timed out.");
-            return false;
-        }
+bool loaded = false;
+int consecutive = 0;
+long history[3];
+int nextSlot = 0;
 
-        long raw = scale.read();
-        if (raw == -8388608L || raw == 8388607L) {
-            Serial.println("Tare failed: ADC at its limit. Check bridge wiring.");
-            return false;
-        }
-        sum += raw;
-    }
-
-    offset = sum / TARE_SAMPLES;
-    Serial.printf("Tare complete. Offset = %ld\n", offset);
-    return true;
+long medianOfThree(long a, long b, long c) {
+    if (a > b) { long tmp = a; a = b; b = tmp; }
+    if (b > c) { long tmp = b; b = c; c = tmp; }
+    return max(a, b);
 }
 
 void setup() {
     Serial.begin(115200);
-    scale.begin(HX711_DATA_PIN, HX711_CLOCK_PIN);
-    Serial.println("Leave the pad empty. Send t to tare.");
+    scale.begin(DATA_PIN, CLOCK_PIN);
+    Serial.println("Starting. Leave the pad empty.");
+
+    long sum = 0;
+    int samples = 0;
+    while (samples < 25) {
+        if (!scale.wait_ready_timeout(1000)) {
+            Serial.println("Waiting for HX711. Check power, DT and SCK.");
+            samples = 0;
+            sum = 0;
+            continue;
+        }
+        sum += scale.read();
+        ++samples;
+    }
+
+    emptyBaseline = sum / 25.0f;
+    for (int i = 0; i < 3; ++i) {
+        history[i] = lroundf(emptyBaseline);
+    }
+    Serial.printf("READY | empty baseline = %.0f counts\n", emptyBaseline);
 }
 
 void loop() {
-    if (Serial.available()) {
-        char command = Serial.read();
-        if (command == 't' || command == 'T') {
-            hasTared = tarePad();
-        }
-    }
-
     if (!scale.wait_ready_timeout(1000)) {
-        Serial.println("HX711 timeout. Check 3V3, GND, DT and SCK.");
+        consecutive = 0;
+        Serial.println("HX711 timeout");
         return;
     }
 
-    long raw = scale.read();
-    Serial.printf("RAW = %ld", raw);
+    history[nextSlot] = scale.read();
+    nextSlot = (nextSlot + 1) % 3;
+    long raw = medianOfThree(history[0], history[1], history[2]);
 
-    if (hasTared) {
-        Serial.printf(" | TARED = %ld", raw - offset);
+    if (!loaded) {
+        float delta = raw - emptyBaseline;
+        consecutive = (delta >= PLACE_COUNTS) ? consecutive + 1 : 0;
+
+        if (consecutive >= CONFIRM_SAMPLES) {
+            loaded = true;
+            consecutive = 0;
+            ++cycleNumber;
+            cycleBaseline = emptyBaseline;  // Freeze zero while loaded
+            meanResponse = 0;
+            loadedSamples = 0;
+            Serial.printf("Cycle %lu | WEIGHT PLACED\n", cycleNumber);
+        } else if (fabsf(delta) < REMOVE_COUNTS) {
+            emptyBaseline += 0.02f * delta;  // Follow slow empty-pad drift
+        }
+        return;
     }
-    Serial.println();
-    delay(150);
+
+    float delta = raw - cycleBaseline;
+    consecutive = (delta <= REMOVE_COUNTS) ? consecutive + 1 : 0;
+
+    if (consecutive >= CONFIRM_SAMPLES) {
+        Serial.printf("Cycle %lu | WEIGHT REMOVED", cycleNumber);
+        if (loadedSamples > 0) {
+            Serial.printf(" | mean load change = %+.0f counts", meanResponse);
+        }
+        Serial.println();
+        loaded = false;
+        consecutive = 0;
+    } else if (delta >= PLACE_COUNTS) {
+        ++loadedSamples;
+        meanResponse += (delta - meanResponse) / loadedSamples;
+    }
 }
