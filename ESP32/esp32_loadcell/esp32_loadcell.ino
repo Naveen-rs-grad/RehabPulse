@@ -1,111 +1,60 @@
+#include <HX711.h>
 
-#include <Arduino.h>
-#include "HX711.h"
-
-#define HX_DOUT 19
-#define HX_SCK  18
+constexpr int HX711_DATA_PIN  = 25;
+constexpr int HX711_CLOCK_PIN = 26;
+constexpr int TARE_SAMPLES = 10;
 
 HX711 scale;
+long offset = 0;
+bool hasTared = false;
 
-float calibrationFactor = 1.0f;
-bool calibrated = false;
-unsigned long lastReading = 0;
+bool tarePad() {
+    long sum = 0;
 
-void printHelp() {
-  Serial.println("\n=== RehabPulse Weighing Node ===");
-  Serial.println("Commands:");
-  Serial.println("t     : Tare empty platform");
-  Serial.println("c 5   : Calibrate using a 5 kg weight");
-  Serial.println("h     : Show commands");
+    for (int i = 0; i < TARE_SAMPLES; ++i) {
+        if (!scale.wait_ready_timeout(1000)) {
+            Serial.println("Tare failed: HX711 timed out.");
+            return false;
+        }
+
+        long raw = scale.read();
+        if (raw == -8388608L || raw == 8388607L) {
+            Serial.println("Tare failed: ADC at its limit. Check bridge wiring.");
+            return false;
+        }
+        sum += raw;
+    }
+
+    offset = sum / TARE_SAMPLES;
+    Serial.printf("Tare complete. Offset = %ld\n", offset);
+    return true;
 }
 
 void setup() {
-  Serial.begin(115200);
-  Serial.setTimeout(100);
-  delay(1000);
-
-  Serial.println("Initializing HX711...");
-  scale.begin(HX_DOUT, HX_SCK);
-
-  if (!scale.wait_ready_timeout(3000)) {
-    Serial.println("ERROR: HX711 not responding.");
-    return;
-  }
-
-  Serial.println("Keep the platform empty...");
-  delay(2000);
-
-  scale.set_scale();
-  scale.tare(10);
-
-  Serial.println("Tare complete!");
-  printHelp();
+    Serial.begin(115200);
+    scale.begin(HX711_DATA_PIN, HX711_CLOCK_PIN);
+    Serial.println("Leave the pad empty. Send t to tare.");
 }
 
 void loop() {
-
-  // Process commands from Serial Monitor
-  if (Serial.available()) {
-    String cmd = Serial.readStringUntil('\n');
-    cmd.trim();
-
-    if (cmd == "t") {
-      if (scale.wait_ready_timeout(1000)) {
-        scale.tare(10);
-        Serial.println("Tare completed.");
-      }
-    }
-
-    else if (cmd.startsWith("c ")) {
-      float knownKg = cmd.substring(2).toFloat();
-
-      if (knownKg > 0 &&
-          scale.wait_ready_timeout(1000)) {
-
-        double raw = scale.get_value(15);
-
-        if (fabs(raw) < 1000.0) {
-          Serial.println("Calibration signal too small.");
-        } else {
-          calibrationFactor = raw / knownKg;
-          scale.set_scale(calibrationFactor);
-          calibrated = true;
-
-          Serial.print("Calibration factor: ");
-          Serial.println(calibrationFactor, 3);
-          Serial.println("Calibration complete!");
+    if (Serial.available()) {
+        char command = Serial.read();
+        if (command == 't' || command == 'T') {
+            hasTared = tarePad();
         }
-      }
     }
-
-    else if (cmd == "h") {
-      printHelp();
-    }
-  }
-
-  // Print measurements every second
-  if (millis() - lastReading >= 1000) {
-    lastReading = millis();
 
     if (!scale.wait_ready_timeout(1000)) {
-      Serial.println("ERROR: HX711 not ready.");
-      return;
+        Serial.println("HX711 timeout. Check 3V3, GND, DT and SCK.");
+        return;
     }
 
-    if (!calibrated) {
-      double raw = scale.get_value(5);
+    long raw = scale.read();
+    Serial.printf("RAW = %ld", raw);
 
-      Serial.print("Raw reading: ");
-      Serial.println(raw, 0);
-    } else {
-      float weightKg = scale.get_units(5);
-      float forceN = weightKg * 9.80665f;
-
-      Serial.print("Weight: ");
-      Serial.print(weightKg, 2);
-      Serial.print(" kg | Force: ");
-      Serial.print(forceN, 2);
-      Serial.println(" N");
+    if (hasTared) {
+        Serial.printf(" | TARED = %ld", raw - offset);
     }
-  }
+    Serial.println();
+    delay(150);
 }
