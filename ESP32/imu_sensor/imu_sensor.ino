@@ -21,10 +21,40 @@ bool writeRegister(TwoWire &bus, uint8_t reg, uint8_t value) {
   return bus.endTransmission() == 0;
 }
 
-bool initIMU(TwoWire &bus) {
-  if (!writeRegister(bus, 0x6B, 0x00)) return false;  // Wake sensor
+bool readRegister(TwoWire &bus, uint8_t address, uint8_t reg, uint8_t &value) {
+  bus.beginTransmission(address);
+  bus.write(reg);
+  if (bus.endTransmission(false) != 0) return false;
+  if (bus.requestFrom(address, size_t(1)) != 1) return false;
+  value = bus.read();
+  return true;
+}
+
+bool initIMU(TwoWire &bus, const char *name) {
+  uint8_t identity = 0;
+  if (!readRegister(bus, IMU_ADDR, 0x75, identity)) {
+    Serial.printf("IMU %s: cannot read WHO_AM_I at 0x%02X\n", name, IMU_ADDR);
+    if (readRegister(bus, 0x69, 0x75, identity)) {
+      Serial.printf("IMU %s: device at 0x69, WHO_AM_I=0x%02X; connect AD0 to GND for 0x68\n",
+                    name, identity);
+    }
+    return false;
+  }
+  Serial.printf("IMU %s: address=0x%02X WHO_AM_I=0x%02X\n", name, IMU_ADDR, identity);
+  if (identity != 0x68) {
+    Serial.printf("IMU %s: expected MPU6050 identity 0x68; check module and SDA/SCL wiring\n", name);
+    return false;
+  }
+  if (!writeRegister(bus, 0x6B, 0x00)) {  // Wake sensor
+    Serial.printf("IMU %s: wake register write failed\n", name);
+    return false;
+  }
   delay(100);
-  return writeRegister(bus, 0x1C, 0x00);              // Select ±2 g
+  if (!writeRegister(bus, 0x1C, 0x00)) {  // Select +/-2 g
+    Serial.printf("IMU %s: accelerometer range write failed\n", name);
+    return false;
+  }
+  return true;
 }
 
 bool readTilt(TwoWire &bus, float &angle) {
@@ -63,14 +93,35 @@ void sendPacket(const RpPacket &packet) {
         udp.write(reinterpret_cast<const uint8_t *>(frame),strlen(frame)); udp.endPacket();
     }
 }
+bool initSensor(TwoWire &bus, const char *name, int sda, int scl) {
+    if (!bus.begin(sda,scl,I2C_CLOCK)) {
+        Serial.printf("IMU %s: I2C bus start failed (SDA=%d SCL=%d)\n",name,sda,scl);
+        return false;
+    }
+    bus.setTimeOut(50);
+    bool ready=initIMU(bus,name);
+    if (ready) {
+        float tilt;
+        ready=readTilt(bus,tilt);
+        if (ready) Serial.printf("IMU %s: first tilt=%.2f deg\n",name,tilt);
+        else Serial.printf("IMU %s: accelerometer read failed\n",name);
+    }
+    if (!ready) {
+        Serial.printf("IMU %s: idle SDA=%d SCL=%d (normally both 1)\n",
+                      name,digitalRead(sda),digitalRead(scl));
+    }
+    return ready;
+}
 bool initSensors() {
-    bool thigh=Wire.begin(THIGH_SDA,THIGH_SCL,I2C_CLOCK) && initIMU(Wire);
-    bool shin=Wire1.begin(SHIN_SDA,SHIN_SCL,I2C_CLOCK) && initIMU(Wire1);
+    bool thigh=initSensor(Wire,"thigh",THIGH_SDA,THIGH_SCL);
+    bool shin=initSensor(Wire1,"shin",SHIN_SDA,SHIN_SCL);
     Serial.printf("IMU thigh=%s shin=%s\n",thigh ? "OK" : "ERROR",shin ? "OK" : "ERROR");
     return thigh && shin;
 }
 void setup() {
     Serial.begin(115200);
+    Serial.printf("KNEE IMU diagnostics v2 | thigh SDA=%d SCL=%d | shin SDA=%d SCL=%d\n",
+        THIGH_SDA,THIGH_SCL,SHIN_SDA,SHIN_SCL);
     static rehab::Knee engine(esp_random()); node=&engine; node->reply=sendPacket;
     WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(true); WiFi.begin(RP_SSID,RP_PASSWORD);
     sensorsReady=initSensors();
