@@ -1,0 +1,12 @@
+../Src/../../libraries/RehabPulse/src/rehab_tx.h:8:19:rp_tx_put	40	static
+../Src/../../libraries/RehabPulse/src/rehab_tx.h:15:22:rp_tx_span	16	static
+../Src/../../libraries/RehabPulse/src/rehab_tx.h:18:20:rp_tx_pop	16	static
+../Src/rehab_app.c:19:12:emit	24	static
+../Src/rehab_app.c:22:13:rxComplete	24	static,ignoring_inline_asm
+../Src/rehab_app.c:32:6:HAL_UART_RxCpltCallback	16	static
+../Src/rehab_app.c:36:6:HAL_UART_TxCpltCallback	24	static
+../Src/rehab_app.c:41:6:HAL_UART_ErrorCallback	24	static
+../Src/rehab_app.c:49:13:pumpTx	24	static
+../Src/rehab_app.c:56:13:pumpRx	48	static,ignoring_inline_asm
+../Src/rehab_app.c:85:6:Rehab_Init	16	static
+../Src/rehab_app.c:93:6:Rehab_Poll	16	static

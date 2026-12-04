@@ -2,29 +2,18 @@
 #include <Wire.h>
 #include <WiFi.h>
 #include <WiFiUdp.h>
-#include <math.h>
+#include <esp_system.h>
+#include <rehab_network.h>
+#include <rehab_knee.h>
 
-// Both sensors use 0x68 on separate I2C buses.
-constexpr uint8_t IMU_ADDR = 0x68;
-constexpr int THIGH_SDA = 21;
-constexpr int THIGH_SCL = 22;
-constexpr int SHIN_SDA = 32;
-constexpr int SHIN_SCL = 33;
-constexpr uint32_t I2C_CLOCK = 100000;
-
-// Must match the receiver sketch.
-const char *SSID = "RehabPulse-Test";
-const char *PASSWORD = "RehabPulse123";
-constexpr uint16_t UDP_PORT = 4210;
-
+// Existing IMU pins, address, range and tilt convention are preserved.
+constexpr uint8_t IMU_ADDR=0x68;
+constexpr int THIGH_SDA=21,THIGH_SCL=22,SHIN_SDA=32,SHIN_SCL=33;
+constexpr uint32_t I2C_CLOCK=100000;
 WiFiUDP udp;
-uint32_t sampleNumber = 0;
-bool wifiWasConnected = false;
-bool sensorsReady = false;
-bool calibrated = false;
-float zeroOffset = 0.0f;
-float filteredAngle = 0.0f;
-
+rehab::Knee *node;
+bool sensorsReady=false,udpReady=false,wasConnected=false;
+uint32_t lastSample=0,lastConnect=0,lastInit=0;
 bool writeRegister(TwoWire &bus, uint8_t reg, uint8_t value) {
   bus.beginTransmission(IMU_ADDR);
   bus.write(reg);
@@ -66,87 +55,54 @@ float normalizeAngle(float angle) {
   return angle;
 }
 
-void setup() {
-  Serial.begin(115200);
-  delay(1000);
-  Serial.println("RehabPulse - Wireless Sensor Node");
 
-  bool thighOK = Wire.begin(THIGH_SDA, THIGH_SCL, I2C_CLOCK)
-                 && initIMU(Wire);
-  bool shinOK = Wire1.begin(SHIN_SDA, SHIN_SCL, I2C_CLOCK)
-                && initIMU(Wire1);
-
-  Serial.printf("Thigh: %s | Shin: %s\n",
-                thighOK ? "ready" : "init failed",
-                shinOK ? "ready" : "init failed");
-
-  sensorsReady = thighOK && shinOK;
-  if (!sensorsReady) return;
-
-  WiFi.mode(WIFI_STA);
-  WiFi.setAutoReconnect(true);
-  WiFi.begin(SSID, PASSWORD);
-
-  Serial.println("Connecting to RehabPulse receiver...");
-  Serial.println("Hold sensors aligned and send lowercase z to zero.");
+void sendPacket(const RpPacket &packet) {
+    if (!udpReady || WiFi.status()!=WL_CONNECTED) return;
+    char frame[RP_CAP];
+    if (rp_format(&packet,frame) && udp.beginPacket(WiFi.gatewayIP(),RP_UDP_PORT)) {
+        udp.write(reinterpret_cast<const uint8_t *>(frame),strlen(frame)); udp.endPacket();
+    }
 }
-
+bool initSensors() {
+    bool thigh=Wire.begin(THIGH_SDA,THIGH_SCL,I2C_CLOCK) && initIMU(Wire);
+    bool shin=Wire1.begin(SHIN_SDA,SHIN_SCL,I2C_CLOCK) && initIMU(Wire1);
+    Serial.printf("IMU thigh=%s shin=%s\n",thigh ? "OK" : "ERROR",shin ? "OK" : "ERROR");
+    return thigh && shin;
+}
+void setup() {
+    Serial.begin(115200);
+    static rehab::Knee engine(esp_random()); node=&engine; node->reply=sendPacket;
+    WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(true); WiFi.begin(RP_SSID,RP_PASSWORD);
+    sensorsReady=initSensors();
+    Serial.printf("KNEE MAC=%s boot=%lu | request READ KNEE / ZERO KNEE through STM32\n",
+        WiFi.macAddress().c_str(),(unsigned long)node->boot);
+    lastInit=millis();
+}
 void loop() {
-  delay(100);
-  if (!sensorsReady) return;
-
-  bool wifiConnected = (WiFi.status() == WL_CONNECTED);
-  if (wifiConnected != wifiWasConnected) {
-    if (wifiConnected) {
-      Serial.print("Wi-Fi connected. Receiver IP: ");
-      Serial.println(WiFi.gatewayIP());
-    } else {
-      Serial.println("Wi-Fi disconnected");
+    uint32_t now=millis();
+    bool connected=WiFi.status()==WL_CONNECTED;
+    if (connected && !wasConnected) udpReady=udp.begin(RP_UDP_PORT);
+    else if (!connected && wasConnected) { udp.stop(); udpReady=false; }
+    wasConnected=connected;
+    if (!connected && now-lastConnect>=5000) { lastConnect=now; WiFi.reconnect(); }
+    if (udpReady) for (unsigned i=0;i<4;++i) {
+        int length=udp.parsePacket(); if (length<=0) break;
+        if (length>=RP_CAP || udp.remoteIP()!=WiFi.gatewayIP() || udp.remotePort()!=RP_UDP_PORT) {
+            udp.clear(); continue;
+        }
+        char frame[RP_CAP]; int n=udp.read(frame,sizeof(frame)); RpPacket p;
+        if (n==length && rp_parse(frame,(size_t)n,&p) && p.type=='C' &&
+            !strcmp(p.node,RP_KNEE)) node->command(p,now);
     }
-    wifiWasConnected = wifiConnected;
-  }
-
-  float thighAngle, shinAngle;
-  if (!readTilt(Wire, thighAngle)) {
-    Serial.println("Thigh read failed");
-    return;
-  }
-  if (!readTilt(Wire1, shinAngle)) {
-    Serial.println("Shin read failed");
-    return;
-  }
-
-  float relativeAngle = normalizeAngle(shinAngle - thighAngle);
-
-  while (Serial.available()) {
-    if (Serial.read() == 'z') {
-      zeroOffset = relativeAngle;
-      filteredAngle = 0.0f;
-      calibrated = true;
-      Serial.println("Zero calibration completed");
+    if (!sensorsReady && now-lastInit>=5000) {
+        lastInit=now; sensorsReady=initSensors();
     }
-  }
-
-  ++sampleNumber;
-  char message[128];
-
-  if (calibrated) {
-    float kneeAngle = fabsf(normalizeAngle(relativeAngle - zeroOffset));
-    filteredAngle = 0.8f * filteredAngle + 0.2f * kneeAngle;
-
-    snprintf(message, sizeof(message),
-             "#%lu | Thigh: %.1f | Shin: %.1f | Knee: %.1f deg",
-             (unsigned long)sampleNumber, thighAngle, shinAngle, filteredAngle);
-  } else {
-    snprintf(message, sizeof(message),
-             "#%lu | Thigh: %.1f | Shin: %.1f | Waiting for z calibration",
-             (unsigned long)sampleNumber, thighAngle, shinAngle);
-  }
-
-  // Print locally and send the same line to the receiver.
-  Serial.println(message);
-  if (wifiConnected && udp.beginPacket(WiFi.gatewayIP(), UDP_PORT)) {
-    udp.print(message);
-    udp.endPacket();
-  }
+    if (now-lastSample>=20) {
+        lastSample=now;
+        float thigh,shin;
+        if (sensorsReady && readTilt(Wire,thigh) && readTilt(Wire1,shin))
+            node->onAngles(thigh,shin,now);
+        else { node->fault(); sensorsReady=false; }
+    }
+    node->poll(now); delay(1);
 }

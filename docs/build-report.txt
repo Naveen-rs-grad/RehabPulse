@@ -1,0 +1,119 @@
+RehabPulse imported calibration, clean serial and dual-node build report
+
+Implemented
+
+The supplied Arduino/test/test.ino was read as calibration data, not as project
+instructions, and was not modified. The user confirmed a 5 kg reference:
+  ReferenceGrams=5000.0; ReferenceDeltaCounts=-1864
+  signed factor=-0.3728 ADC counts per gram.
+Production uses that factor directly. A known-weight CAL is not required.
+The source supplied no fixed empty offset. One empty TARE persists the measured
+zero, factor and noise. Profile 3 prevents restoring older calibration records;
+saved factor must match the imported factor. Startup does not silently tare.
+
+The repository load-cell sketch had been replaced by a standalone detector.
+It was preserved at ESP32/experiments/loadcell_detection/loadcell_detection.ino.
+The production sketch was restored with the existing GPIO25/26 HX711 wiring,
+Wi-Fi request/response transport, fresh 32-sample averaging and imported factor.
+
+Default STM32 output is compact, CRLF-terminated CSV, with no REQUEST chatter.
+PING / PING BRIDGE / PING LOAD isolate the console, UART and wireless paths.
+READ yields one LOAD record; errors never yield a stale valid weight.
+DEBUG ON provides verbose diagnostics; normal operation uses DEBUG OFF.
+Tera Term Local echo OFF avoids mixing typed text into data records.
+
+The knee node now accepts addressed PING/READ/ZERO requests through STM32/bridge.
+Its original IMU pins, address, range and tilt convention are preserved.
+Reads average 8 fresh angular samples with circular averaging. Knee alignment
+zero is RAM-only, as in its original firmware. Load and knee routes/results are
+independent. STREAM LOAD is the default; STREAM KNEE and STREAM BOTH are explicit.
+Neither node transmits unsolicited measurement records.
+
+A reusable Python parser and guided physical test consume the default CSV.
+The future web/GUI application itself remains outside this change.
+
+Changed files
+
+  ESP32/esp32_loadcell/esp32_loadcell.ino
+  ESP32/esp32_receiver/esp32_receiver.ino
+  ESP32/imu_sensor/imu_sensor.ino
+  ESP32/experiments/loadcell_detection/loadcell_detection.ino (preserved experiment)
+  libraries/RehabPulse/src/rehab_protocol.h
+  libraries/RehabPulse/src/rehab_loadcell.h
+  libraries/RehabPulse/src/rehab_knee.h (new)
+  libraries/RehabPulse/library.properties (version 1.1.0)
+  MasterPrcoessor/Inc/rehab_central.h
+  MasterPrcoessor/Src/rehab_central.c
+  MasterPrcoessor/Src/rehab_app.c
+  tests/test_telemetry.cpp
+  tests/test_serial_records.py (new)
+  tools/serial_records.py (new)
+  tools/bench_serial.py
+  tools/build.ps1
+  artifacts/RehabPulse.zip (updated)
+  docs/bench-test.txt
+  docs/serial-protocol.txt (new)
+  docs/build-report.txt
+
+The existing CubeIDE float printf/source-exclusion settings, UART pins, baud,
+interrupts and stack/heap reservations remain. Vendor drivers, 3D assets and
+workspace metadata were not intentionally changed. No staging/commit/flash was done.
+
+Executed validation
+
+PASS: actual portable C controller compiled as C11 with gcc -Wall -Wextra -Werror,
+linked to C++17 tests compiled with g++ -Wall -Wextra -Werror.
+Tests include:
+  - imported -1864/5000 factor; known 1864-count response converts to 5000 g
+  - TARE establishes valid grams without any CAL command
+  - factory-factor/no-zero reads return NA/TARE_REQUIRED
+  - saved empty offset survives loaded reboot; no implicit tare
+  - exact one fresh 32-sample load average per requested result
+  - independent load/knee identity and command/session/ID correlation
+  - bridge/load/knee pings, optional knee absence and timeout
+  - fresh knee average, reference zero and circular angle handling
+  - compact single-line output, optional verbose mode and terminal editing
+  - stream selection and stopping without unsolicited measurement packets
+  - CRC/length checks, fragmented/oversized/malformed input, duplicate replies
+  - busy, ADC/IMU/noise faults, failed persistence and bounded acquisition.
+
+PASS: three Python unittest cases, with multiple valid/invalid record subcases:
+signed grams, NA validity, knee ranges, PONG/source routing, calibration replies,
+malformed column counts, nonfinite values and integer range checks.
+PASS: Python AST validation for the bench and parser modules.
+PASS: updated library ZIP contents/integrity verified.
+PASS: git diff --check (only existing line-ending conversion notices).
+
+PASS: all three classic ESP32 sketches, Arduino CLI 1.6.0, esp32 core 4.0.0,
+HX711 by bogde 0.7.5 on the load-cell node, esp32:esp32:esp32:
+  Load-cell: program=978365 bytes (74%); globals=51352 bytes (15%).
+  Bridge:    program=968809 bytes (73%); globals=54840 bytes (16%).
+  Knee/IMU:  program=1004285 bytes (76%); globals=52568 bytes (16%).
+The installed HX711 library emits preprocessor portability warnings.
+No application warnings prevented these builds.
+
+PASS: actual STM32CubeIDE 2.2.0 generated project, Debug and Release:
+  Both configurations finished with 0 errors and 0 warnings.
+  Debug ELF:   text=45520 data=468 bss=23144 bytes.
+  Release ELF: text=34840 data=468 bss=23144 bytes.
+The IAR project is retained but IAR remains unavailable.
+The supplemental GCC build script remains available; CubeIDE is the verified
+STM32 build for this revision.
+
+Artifacts
+
+  MasterPrcoessor/Debug/MasterPrcoessor.elf
+  MasterPrcoessor/Release/MasterPrcoessor.elf
+  %TEMP%/RehabPulse-firmware-build/esp32_loadcell/esp32_loadcell.ino.bin
+  %TEMP%/RehabPulse-firmware-build/esp32_receiver/esp32_receiver.ino.bin
+  %TEMP%/RehabPulse-firmware-build/imu_sensor/imu_sensor.ino.bin
+  artifacts/RehabPulse.zip
+
+Physical checks still required
+
+No board was flashed or physically tested here. UART wiring/power, radio behavior,
+actual empty/loaded grams, sensor noise, temperature drift and position sensitivity
+must be checked using the bench procedure. The user's standalone calibration
+values were imported, not re-measured. Do not treat illustrative output as hardware
+logs or decimal display precision as an accuracy specification.
+The guided script requires pyserial and exclusive use of the Nucleo COM port.

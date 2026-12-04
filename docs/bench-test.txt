@@ -1,0 +1,206 @@
+RehabPulse UART and wireless grams bench
+
+What changed
+
+The production load-cell sketch imports the calibration in the user's
+C:/Users/navee/OneDrive/Documents/Arduino/test/test.ino:
+  ReferenceGrams = 5000.0
+  ReferenceDeltaCounts = -1864
+The user confirmed that the reference was 5 kg.
+  counts_per_g = -1864 / 5000 = -0.3728
+  grams = (averaged_raw - empty_offset) / -0.3728
+
+No known-weight CAL step is required. The test sketch did not supply a fixed
+empty offset: it measured zero at startup. Production deliberately does not
+silently zero a loaded pad. Run TARE with the empty assembled pad once; that
+saves the offset, imported factor and measured spread. Later boots restore them.
+Profile 3 rejects old calibration records; the saved factor must match the
+imported factor to be restored. If sensors/wiring/platform/reference values
+change, update the constants/profile and establish an empty zero again.
+
+The user's standalone detector previously in ESP32/esp32_loadcell was preserved:
+  ESP32/experiments/loadcell_detection/loadcell_detection.ino
+The production path is ESP32/esp32_loadcell/esp32_loadcell.ino, which has Wi-Fi.
+The external Arduino/test/test.ino was read but not modified.
+
+Default UART output is short CRLF-terminated CSV records. It no longer prints
+long REQUEST or key=value measurement records unless DEBUG ON is selected.
+READ returns one average from 32 fresh conversions (26 retained after trimming
+three from each sorted tail). At 10 SPS allow about 3.2 s; acquisitions expire
+after 6 s and the controller reports missing replies within 8 s.
+Sample averaging reduces random fluctuation; actual mechanical accuracy,
+position sensitivity and temperature drift still need physical verification.
+
+Build, library update and flash
+
+1. Close Arduino IDE before updating its installed shared library.
+2. Replace the contents of the installed RehabPulse library folder with the
+   current repository libraries/RehabPulse folder. Current sketchbook location:
+     C:/Users/navee/OneDrive/Documents/Arduino/libraries/RehabPulse/
+   Alternatively install artifacts/RehabPulse.zip (version 1.1.0) through
+   Sketch > Include Library > Add .ZIP Library. If the installer reports the
+   library already exists, replace that ONE installed library folder first.
+   Keep only one installed copy of RehabPulse; do not rename duplicates inside
+   the libraries directory. The ZIP includes the new rehab_knee.h.
+3. From the repository root:
+     powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Target All
+   ESP32 target builds all three ESP32 sketches; Tests runs C/C++ and Python
+   tests. STM32 target builds the supplemental ARM GCC image.
+4. Upload the updated bridge sketch, then production load-cell sketch.
+   Select ESP32 Dev Module and the correct USB port for each board.
+   Disconnect an external 5 V feed before powering a development board from USB.
+5. Build/flash MasterPrcoessor in CubeIDE (Debug or Release).
+6. When adding knee sensors, upload the UPDATED ESP32/imu_sensor sketch too.
+   The old '#' text firmware does not understand addressed READ/ZERO requests.
+   Its pins and tilt convention are preserved; the transport is now request-driven.
+
+CubeIDE source roots are Src, Startup and Drivers. Keep the float-printf option
+enabled and exclude Drivers/CMSIS source examples/templates (headers remain in
+include paths). Do not add the supplemental GCC runtime or EWARM startup to the
+CubeIDE build. Both Debug and Release have been built.
+
+Connections
+
+Bridge ESP32 GPIO17 TX -> Nucleo D2 / PA10 / USART1 RX
+Bridge ESP32 GPIO16 RX <- Nucleo D8 / PA9 / USART1 TX
+Bridge ESP32 GND       -- Nucleo GND
+The laptop connects through Nucleo ST-LINK VCP (USART2 PA2/PA3).
+All UART links: 115200, 8-N-1, no hardware flow control, 3.3 V logic.
+Load-cell HX711: DOUT GPIO25, SCK GPIO26, gain 128/channel A.
+The knee node retains thigh SDA21/SCL22 and shin SDA32/SCL33, addresses 0x68.
+
+The bridge retains the existing Wi-Fi AP/UDP network, UDP 4210.
+Network settings are in libraries/RehabPulse/src/rehab_network.h.
+No peer MAC entries are needed; discovery broadcasts when a node route is unknown
+or stale, and routing is separate for LC01 and KN01. Each ESP32 prints its MAC
+on its USB debug console. Debug USB output never enters the STM32 UART link.
+
+Tera Term settings for a clean display
+
+Select the Nucleo ST-LINK COM port, 115200, 8 data bits, no parity, 1 stop bit,
+flow control NONE. In Setup > Terminal:
+  Receive newline: AUTO
+  Transmit newline: CR+LF
+  Local echo: OFF
+With Local echo OFF, typed commands are invisible; type the command and press
+Enter normally. Only complete response lines appear. Keep DEBUG OFF for the
+compact CSV interface. Backspace/DEL and Ctrl-C cancellation are supported.
+If a UART receive fault discarded a line, press Enter once and retype.
+
+Test 1: laptop <-> STM32
+
+Type:
+  PING
+Expect immediately:
+  PONG,STM32
+This requires neither wireless node. HELP lists one short command per line.
+
+Test 2: STM32 <-> bridge ESP32 UART
+
+Type:
+  PING BRIDGE
+Representative reply:
+  PONG,BR01,1,1200
+Columns are node, request ID, STM32 receive milliseconds.
+No response within 8 s gives ERROR,STM32,<id>,PING,TIMEOUT.
+Check crossed TX/RX, GND, bridge firmware/power and baud rate before proceeding.
+
+Test 3: STM32 -> bridge -> wireless load-cell ESP32
+
+Type:
+  PING LOAD
+Representative reply:
+  PONG,LC01,2,2300
+This confirms wireless reachability, not ADC health. It still responds if the
+HX711 is missing. READ checks the actual sensor next. Keep the knee disconnected
+for these first load-cell tests; no knee request is issued automatically.
+
+Test 4: empty zero and wireless grams
+
+Leave the final pad/platform EMPTY. Type:
+  STATUS
+The first fresh read can show:
+  LOAD,7000,3,1,1000000,NA,TARE_REQUIRED
+This is the expected first-zero state, not a missing weight calibration.
+
+Type:
+  TARE
+Wait for the node-confirmed response, for example:
+  ZERO,LC01,4,1000000.000,-0.3728,100.0,1
+The last 1 means the empty offset and imported factor were persisted.
+There is NO CAL command in this workflow.
+
+Type:
+  READ
+Example empty response:
+  LOAD,12000,5,2,1000000,0.000,OK
+Place the same verified 5 kg test mass at the CENTER and type READ again:
+  LOAD,17000,6,3,998136,5000.000,OK
+All numbers here are REPRESENTATIVE, not measured on the physical boards.
+Actual sequence, times, raw zero, noise and grams vary. A -1864-count change
+must convert to 5000 g; this arithmetic is covered by the host tests.
+
+Take three empty and three loaded READs at the same center position. Record the
+ranges and compare against your chosen acceptance tolerance. Check edge-position
+sensitivity separately; do not re-zero to hide a position-dependent result.
+At this supplied factor one ADC count corresponds to about 2.6824 g. A 100-count
+span would correspond to about 268 g; this is the conversion scale, not a new
+physical error measurement. Display decimals do not establish gram-level accuracy.
+
+STREAM ON or STREAM LOAD continuously requests load averages, one at a time.
+STREAM OFF stops future requests; an already-started request finishes.
+No unsolicited measurement packets are sent by either node.
+DEBUG ON exposes long diagnostic records; DEBUG OFF restores compact CSV.
+
+Test 5: outage and saved zero
+
+Unplug only the load-cell ESP32. PING BRIDGE must still succeed.
+READ LOAD must produce ERROR,STM32,<id>,READ,TIMEOUT rather than a stale weight.
+Reconnect the node with the 5 kg reference STILL on the pad. Wait a few seconds
+and run PING LOAD, then READ. It should reuse the saved empty offset and report
+the loaded mass; reboot must not silently tare the reference away.
+SATURATED, SENSOR_ERROR, NOISY or TIMEOUT are failures, not valid grams.
+
+Test 6: knee node, when connected
+
+Flash the new knee firmware, then:
+  PING KNEE
+Expect PONG,KN01,<id>,<time>. If the node is absent the command times out; normal
+load-only streaming is unaffected because it does not request knee data.
+
+  READ KNEE
+Before alignment zero, this returns thigh/shin angles and NA,ZERO_REQUIRED.
+Hold the sensors in the reference alignment:
+  ZERO KNEE
+Wait for ZERO,KN01,..., then:
+  READ KNEE
+Example:
+  KNEE,25000,12,2,10.00,60.00,15.00,OK
+
+The knee reply averages 8 fresh angle samples taken about 20 ms apart.
+Circular averaging handles the +/-180 degree wrap. The reported knee quantity
+is the original tilt-difference convention, not a new 3D anatomical model.
+Knee alignment zero is RAM-only as before; repeat ZERO KNEE after its reboot.
+STREAM KNEE selects knee requests; STREAM BOTH alternates load and knee requests.
+Load-only streaming remains the default. An absent selected node yields an
+explicit timeout, after which the controller can proceed to the next selected
+node; it cannot hang indefinitely.
+
+Automated physical bench
+
+Install pyserial in your Python environment, then:
+  python tools/bench_serial.py --port COM3 --grams 5000 --tolerance 300 --tare --log bench-log.txt
+Choose the real port, actual test mass and acceptable tolerance. The tolerance
+is an operator-selected acceptance band, not a claimed sensor specification.
+--tare records the empty zero; it does NOT recalibrate the known-weight factor.
+On subsequent checks omit --tare to verify the saved offset. Add --knee to test
+the updated knee node. The script logs actual timestamped serial responses and
+checks UART, wireless reachability, empty/loaded grams, outage and loaded reboot.
+It has not been run on physical hardware here.
+
+Future GUI/logger integration
+
+Use tools/serial_records.py to parse the default CSV into typed Python records.
+It does not open serial ports or create a web/GUI application. Details and column
+definitions are in docs/serial-protocol.txt. The human terminal and a future
+logger should not open the same COM port simultaneously.

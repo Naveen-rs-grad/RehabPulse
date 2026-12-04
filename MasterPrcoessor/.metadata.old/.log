@@ -1,0 +1,78 @@
+!SESSION 2026-12-03 18:23:41.660 -----------------------------------------------
+eclipse.buildId=Version 2.2.0
+java.version=21.0.10
+java.vendor=Eclipse Adoptium
+BootLoader constants: OS=win32, ARCH=x86_64, WS=win32, NL=en_US
+Command-line arguments:  -os win32 -ws win32 -arch x86_64
+
+!ENTRY com.st.stm32cube.ide.mcu.informationcenter 1 1 2026-12-03 18:24:10.939
+!MESSAGE Log4j2 initialized with config file C:\Users\navee\OneDrive\Documents\Projects\RehabPulse\RehabPulse\MasterPrcoessor\.metadata\.log4j2.xml
+
+!ENTRY com.st.stm32cube.ide.mcu.ide 1 1 2026-12-03 18:24:16.137
+!MESSAGE Started RMI Server, listening on port 41337
+
+!ENTRY com.st.stm32cube.ide.mpu.remote.serial 1 1 2026-12-03 18:24:17.508
+!MESSAGE Executed PowerShell command powershell.exe -Command "Get-CimInstance -ClassName Win32_SerialPort | Select-Object -ExpandProperty DeviceID":
+
+
+!ENTRY com.st.stm32cube.ide.mpu.remote.serial 1 1 2026-12-03 18:24:17.510
+!MESSAGE port: 
+!SESSION 2026-12-03 18:26:37.100 -----------------------------------------------
+eclipse.buildId=Version 2.2.0
+java.version=21.0.10
+java.vendor=Eclipse Adoptium
+BootLoader constants: OS=win32, ARCH=x86_64, WS=win32, NL=en_US
+Framework arguments:  C:\Users\navee\OneDrive\Documents\Projects\RehabPulse\RehabPulse\MasterPrcoessor\.project
+Command-line arguments:  -os win32 -ws win32 -arch x86_64 C:\Users\navee\OneDrive\Documents\Projects\RehabPulse\RehabPulse\MasterPrcoessor\.project
+
+!ENTRY com.st.stm32cube.ide.mcu.informationcenter 1 1 2026-12-03 18:26:48.192
+!MESSAGE Log4j2 initialized with config file C:\Users\navee\OneDrive\Documents\Projects\RehabPulse\RehabPulse\MasterPrcoessor\.metadata\.log4j2.xml
+
+!ENTRY com.st.stm32cube.ide.mcu.ide 1 1 2026-12-03 18:26:55.637
+!MESSAGE Started RMI Server, listening on port 41337
+
+!ENTRY com.st.stm32cube.ide.mpu.remote.serial 1 1 2026-12-03 18:27:28.525
+!MESSAGE Executed PowerShell command powershell.exe -Command "Get-CimInstance -ClassName Win32_SerialPort | Select-Object -ExpandProperty DeviceID":
+
+
+!ENTRY com.st.stm32cube.ide.mpu.remote.serial 1 1 2026-12-03 18:27:28.526
+!MESSAGE port: 
+!SESSION 2026-12-03 18:39:07.041 -----------------------------------------------
+eclipse.buildId=Version 2.2.0
+java.version=21.0.10
+java.vendor=Eclipse Adoptium
+BootLoader constants: OS=win32, ARCH=x86_64, WS=win32, NL=en_US
+Command-line arguments:  -os win32 -ws win32 -arch x86_64
+
+!ENTRY com.st.stm32cube.ide.mcu.informationcenter 1 1 2026-12-03 18:39:16.611
+!MESSAGE Log4j2 initialized with config file C:\Users\navee\OneDrive\Documents\Projects\RehabPulse\RehabPulse\MasterPrcoessor\.metadata\.log4j2.xml
+
+!ENTRY com.st.stm32cube.ide.mcu.ide 1 1 2026-12-03 18:39:23.346
+!MESSAGE Started RMI Server, listening on port 41337
+
+!ENTRY com.st.stm32cube.ide.mpu.remote.serial 1 1 2026-12-03 18:39:23.826
+!MESSAGE Executed PowerShell command powershell.exe -Command "Get-CimInstance -ClassName Win32_SerialPort | Select-Object -ExpandProperty DeviceID":
+
+
+!ENTRY com.st.stm32cube.ide.mpu.remote.serial 1 1 2026-12-03 18:39:23.827
+!MESSAGE port: 
+!SESSION 2026-12-03 18:41:29.460 -----------------------------------------------
+eclipse.buildId=Version 2.2.0
+java.version=21.0.10
+java.vendor=Eclipse Adoptium
+BootLoader constants: OS=win32, ARCH=x86_64, WS=win32, NL=en_US
+Framework arguments:  C:\Users\navee\OneDrive\Documents\Projects\RehabPulse\RehabPulse\MasterPrcoessor\.project
+Command-line arguments:  -os win32 -ws win32 -arch x86_64 C:\Users\navee\OneDrive\Documents\Projects\RehabPulse\RehabPulse\MasterPrcoessor\.project
+
+!ENTRY com.st.stm32cube.ide.mcu.informationcenter 1 1 2026-12-03 18:41:38.455
+!MESSAGE Log4j2 initialized with config file C:\Users\navee\OneDrive\Documents\Projects\RehabPulse\RehabPulse\MasterPrcoessor\.metadata\.log4j2.xml
+
+!ENTRY com.st.stm32cube.ide.mcu.ide 1 1 2026-12-03 18:41:43.258
+!MESSAGE Started RMI Server, listening on port 41337
+
+!ENTRY com.st.stm32cube.ide.mpu.remote.serial 1 1 2026-12-03 18:42:47.535
+!MESSAGE Executed PowerShell command powershell.exe -Command "Get-CimInstance -ClassName Win32_SerialPort | Select-Object -ExpandProperty DeviceID":
+
+
+!ENTRY com.st.stm32cube.ide.mpu.remote.serial 1 1 2026-12-03 18:42:47.536
+!MESSAGE port: 

@@ -1,0 +1,104 @@
+RehabPulse serial records version 1.1
+
+Default console: 115200 8-N-1, no flow control, ASCII, one CRLF-terminated record
+per response. Commands accept CR, LF or CRLF. Keep local echo off in Tera Term
+and DEBUG OFF on STM32 for a clean line-by-line feed. Numerical values use '.'
+as decimal separator. NA means unavailable, never zero. Signed values are kept.
+
+Default records
+
+  READY,STM32,115200
+  PONG,STM32
+  PONG,node,id,rx_ms
+    node = BR01 (wired bridge), LC01 (wireless load), KN01 (wireless knee)
+
+  LOAD,rx_ms,id,seq,averaged_raw,grams,status
+    averaged_raw: signed rounded mean ADC counts
+    grams: unrounded mean converted by the node, printed to 3 decimals, or NA
+    status: OK, TARE_REQUIRED, UNCALIBRATED, STALE, NO_DATA or sensor state
+    Valid grams require status=OK. Do not interpret NA as zero.
+
+  KNEE,rx_ms,id,seq,thigh_deg,shin_deg,knee_deg,status
+    angles in degrees, knee_deg=NA until alignment zero
+    status: OK or ZERO_REQUIRED
+    thigh/shin follow the existing tilt convention; knee is absolute wrapped
+    difference relative to the aligned zero, averaged at the node.
+
+  ZERO,node,id,offset,factor,noise,persisted
+  CAL,node,id,offset,factor,noise,persisted
+    LC01: offset/noise are ADC counts; factor is SIGNED counts per gram.
+    KN01: offset is alignment degrees; factor/noise are 0 and persisted is 0.
+    persisted=1 confirms the load-cell node saved its values, not a bridge ACK.
+
+  ERROR,source,id,operation,code
+    source STM32 means local rejection or missing matching reply.
+    LC01/KN01 identifies a remote rejection.
+    Examples: TIMEOUT, NOISY, SATURATED, SENSOR_ERROR, BUSY, NODE_UNKNOWN,
+    OLD_BOOT, PERSIST_FAILED, RX_ERROR.
+    A failed READ never produces a valid LOAD/KNEE record for the same request.
+
+  OK,STREAM,LOAD|KNEE|BOTH|OFF
+  OK,DEBUG,ON|OFF
+  CMD,<supported syntax>
+
+rx_ms is the STM32 receive timestamp, unsigned milliseconds since controller boot.
+id is a controller-session request ID. seq is the node's measurement sequence.
+Ids/sequence/times are unsigned 32-bit. A node/controller reboot can reset them.
+Nodes are independent: a load reply cannot complete a knee request or vice versa.
+Only a matching node + session + ID + operation before its deadline is accepted.
+There are no periodic/unsolicited node measurement records.
+
+Commands
+
+  PING                         Check the STM32 console immediately.
+  PING BRIDGE                  UART-only check, no wireless sensor dependency.
+  PING LOAD / PING KNEE         Check wireless reachability, independent of ADC/IMU.
+  READ / READ LOAD / STATUS     One fresh averaged load reading.
+  READ KNEE / STATUS KNEE       One fresh averaged knee reading.
+  TARE                         Record/persist empty pad zero with the imported factor.
+  ZERO KNEE                    Record knee alignment (RAM-only).
+  STREAM ON / STREAM LOAD       Sequential load requests.
+  STREAM KNEE                  Sequential knee requests.
+  STREAM BOTH                  Alternate load and knee.
+  STREAM OFF                   No more automatic requests; current one can finish.
+  DEBUG ON / DEBUG OFF          Long diagnostic records / compact default CSV.
+  CAL <known_grams>             Optional service command, not required for normal setup.
+  HELP                         List commands.
+
+The file-supplied load factor (-1864/5000 = -0.3728 counts/g) is authoritative at
+boot. A deliberately different service CAL factor requires updating the reference
+constants/profile to be reused after reboot. Normal operation uses no CAL step.
+
+Load READ: 32 acquired fresh conversions, sorted tails trimmed by 3 on each side,
+26 retained; typically 3.2 s at 10 SPS. The reported sample time in wireless packets
+is the final conversion time. Knee READ/ZERO: 8 fresh samples, circular means,
+normally about 160 ms at the current 20 ms sample interval.
+Load acquisitions have a 6 s deadline, knee acquisitions 2 s; controller timeout 8 s.
+ADC silence, saturation or excessive movement gives ERROR, not stale valid data.
+
+Wireless / inter-board frames
+
+The shared header libraries/RehabPulse/src/rehab_protocol.h defines the CRC-framed
+transport used on both UDP and the STM32-bridge UART. USB console CSV is separate.
+
+  RP1,C,node,target_boot,session,id,op,mass
+  RP1,M,LC01,boot,seq,sample_end_ms,avg_raw,sensor,tare,cal,grams_or_NA,event,session,id
+  RP1,K,KN01,boot,seq,sample_end_ms,thigh,shin,knee_or_NA,cal,session,id
+  RP1,R,node,boot,session,id,op,code,offset,factor,noise,persisted
+
+READ and PING permit boot=0 for discovery. BR01 accepts PING only.
+LC01 accepts PING/READ/TARE/CAL; KN01 accepts PING/READ/ZERO.
+CRC-16/CCITT-FALSE over the body, initial 0xffff, polynomial 0x1021, is appended as
+*HHHH uppercase hex. UART appends LF; UDP carries exactly one frame without LF.
+Frames are bounded below 256 bytes. Version 1.1 must be flashed on all participating
+targets. The older '#' knee packets remain USB debug only and do not satisfy READ.
+This is corruption/correlation protection, not authentication.
+
+Python
+
+tools/serial_records.py provides parse_record(line), returning typed dictionaries.
+Known malformed records raise ValueError; command/help/debug text is ignored when
+not recognized. Examples:
+  parse_record('LOAD,17000,6,3,998136,5000.000,OK')
+  parse_record('KNEE,25000,12,2,10.00,60.00,15.00,OK')
+The future GUI can reuse this parser. No GUI/web application is included yet.

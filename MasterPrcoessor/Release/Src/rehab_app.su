@@ -1,0 +1,9 @@
+../Src/rehab_app.c:19:12:emit	16	static
+../Src/rehab_app.c:22:13:rxComplete	0	static,ignoring_inline_asm
+../Src/rehab_app.c:56:13:pumpRx	32	static,ignoring_inline_asm
+../Src/rehab_app.c:49:13:pumpTx.part.0	8	static
+../Src/rehab_app.c:32:6:HAL_UART_RxCpltCallback	0	static
+../Src/rehab_app.c:36:6:HAL_UART_TxCpltCallback	0	static
+../Src/rehab_app.c:41:6:HAL_UART_ErrorCallback	16	static
+../Src/rehab_app.c:85:6:Rehab_Init	24	static
+../Src/rehab_app.c:93:6:Rehab_Poll	8	static
