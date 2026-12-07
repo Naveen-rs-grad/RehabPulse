@@ -15,6 +15,23 @@ typedef struct {
 static Port bridge,console;
 static RehabCentral central;
 static int sessionMixed;
+/* F411 sector 7 is reserved in all flash linker scripts. */
+#define PROFILE_FLASH_ADDRESS 0x08060000u
+#define PROFILE_FLASH_WORDS (128u*1024u/sizeof(uint32_t))
+static RehabProfileStore profileStore;
+
+static int writeProfileWord(size_t word,uint32_t value) {
+    if (word>=PROFILE_FLASH_WORDS || HAL_FLASH_Unlock()!=HAL_OK) return 0;
+    HAL_StatusTypeDef result=HAL_FLASH_Program(FLASH_TYPEPROGRAM_WORD,
+        PROFILE_FLASH_ADDRESS+(uint32_t)(word*sizeof(uint32_t)),value);
+    HAL_FLASH_Lock();
+    /* Startup scanning/readback may have cached an erased profile slot. */
+    FLASH_FlushCaches();
+    return result==HAL_OK;
+}
+static int saveProfile(unsigned number,const RehabProfile *profile) {
+    return RehabProfiles_Save(&profileStore,number,profile);
+}
 
 static int emit(int toBridge,const char *data,size_t n) {
     return rp_tx_put(toBridge ? &bridge.tx : &console.tx,data,n);
@@ -87,6 +104,9 @@ void Rehab_Init(void) {
     CoreDebug->DEMCR|=CoreDebug_DEMCR_TRCENA_Msk;
     DWT->CYCCNT=0; DWT->CTRL|=DWT_CTRL_CYCCNTENA_Msk;
     RehabCentral_Init(&central,HAL_GetUIDw0()^HAL_GetUIDw1()^HAL_GetUIDw2(),emit);
+    RehabProfiles_Load(&profileStore,central.profiles,
+        (const volatile uint32_t *)PROFILE_FLASH_ADDRESS,PROFILE_FLASH_WORDS,writeProfileWord);
+    central.saveProfile=saveProfile;
     HAL_UART_Receive_IT(&huart1,&bridge.byte,1);
     HAL_UART_Receive_IT(&huart2,&console.byte,1);
 }

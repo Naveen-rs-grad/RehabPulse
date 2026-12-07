@@ -3,7 +3,8 @@ _estack = ORIGIN(RAM) + LENGTH(RAM);
 _Min_Heap_Size = 0x1000;
 _Min_Stack_Size = 0x2000;
 MEMORY {
-  FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 512K
+  /* Last 128K (sector 7, 0x08060000) holds confirmed profiles. */
+  FLASH (rx) : ORIGIN = 0x08000000, LENGTH = 384K
   RAM (xrw) : ORIGIN = 0x20000000, LENGTH = 128K
 }
 SECTIONS {

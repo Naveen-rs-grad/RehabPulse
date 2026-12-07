@@ -18,11 +18,16 @@ if ($Target -in @('All','Tests')) {
     New-Item -ItemType Directory -Path $testDir -Force | Out-Null
     Invoke-Checked 'gcc' @('-std=c11','-Wall','-Wextra','-Werror',"-I$repo/MasterPrcoessor/Inc",
         '-c',"$repo/MasterPrcoessor/Src/rehab_central.c",'-o',"$testDir/central.o")
+    Invoke-Checked 'gcc' @('-std=c11','-Wall','-Wextra','-Werror',"-I$repo/MasterPrcoessor/Inc",
+        '-c',"$repo/MasterPrcoessor/Src/rehab_profiles.c",'-o',"$testDir/profiles.o")
     Invoke-Checked 'g++' @('-std=c++17','-Wall','-Wextra','-Werror',
         "-I$repo/libraries/RehabPulse/src","-I$repo/MasterPrcoessor/Inc",
-        "$repo/tests/test_telemetry.cpp","$testDir/central.o",'-o',"$testDir/test_telemetry.exe")
+        "$repo/tests/test_telemetry.cpp","$testDir/central.o","$testDir/profiles.o",'-o',"$testDir/test_telemetry.exe")
     Invoke-Checked "$testDir/test_telemetry.exe" @()
-    Invoke-Checked 'python' @('-B',"$repo/tests/test_serial_records.py")
+    Invoke-Checked 'g++' @('-std=c++17','-Wall','-Wextra','-Werror',
+        "-I$repo/MasterPrcoessor/Inc","$repo/tests/test_profiles.cpp",
+        "$testDir/central.o","$testDir/profiles.o",'-o',"$testDir/test_profiles.exe")
+    Invoke-Checked "$testDir/test_profiles.exe" @()
 }
 if ($Target -in @('All','ESP32')) {
     if (!$ArduinoCli) {
@@ -67,7 +72,7 @@ if ($Target -in @('All','STM32')) {
         '-DSTM32F411xE','-DUSE_HAL_DRIVER',"-I$stm/Inc",
         "-I$stm/Drivers/STM32F4xx_HAL_Driver/Inc","-I$stm/Drivers/CMSIS/Include",
         "-I$stm/Drivers/CMSIS/Device/ST/STM32F4xx/Include")
-    $sources=@("$stm/Src/main.c","$stm/Src/rehab_app.c","$stm/Src/rehab_central.c",
+    $sources=@("$stm/Src/main.c","$stm/Src/rehab_app.c","$stm/Src/rehab_central.c","$stm/Src/rehab_profiles.c",
         "$stm/Src/stm32f4xx_it.c","$stm/Src/stm32f4xx_hal_msp.c","$stm/Src/system_stm32f4xx.c",
         "$stm/GCC/syscalls.c")
     foreach ($module in @('uart','rcc','rcc_ex','flash','flash_ex','flash_ramfunc',
@@ -81,7 +86,7 @@ if ($Target -in @('All','STM32')) {
         Invoke-Checked $ArmGcc ($flags+@('-c',$source,'-o',$object))
         $objects+=$object
     }
-    $startup="$stm/Drivers/CMSIS/Device/ST/STM32F4xx/Source/Templates/gcc/startup_stm32f411xe.s"
+    $startup="$stm/Startup/startup_stm32f411retx.s"
     $startupObject="$dest/startup.o"
     Invoke-Checked $ArmGcc ($flags+@('-x','assembler-with-cpp','-c',$startup,'-o',$startupObject))
     $objects+=$startupObject

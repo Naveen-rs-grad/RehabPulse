@@ -27,7 +27,7 @@ Src/rehab_app.o: ../Src/rehab_app.c ../Inc/main.h \
  ../Drivers/STM32F4xx_HAL_Driver/Inc/stm32f4xx_hal_uart.h \
  ../Inc/rehab_app.h ../Inc/rehab_central.h \
  ../Inc/../../libraries/RehabPulse/src/rehab_protocol.h \
- ../Src/../../libraries/RehabPulse/src/rehab_tx.h
+ ../Inc/rehab_profiles.h ../Src/../../libraries/RehabPulse/src/rehab_tx.h
 ../Inc/main.h:
 ../Drivers/STM32F4xx_HAL_Driver/Inc/stm32f4xx_hal.h:
 ../Inc/stm32f4xx_hal_conf.h:
@@ -58,4 +58,5 @@ Src/rehab_app.o: ../Src/rehab_app.c ../Inc/main.h \
 ../Inc/rehab_app.h:
 ../Inc/rehab_central.h:
 ../Inc/../../libraries/RehabPulse/src/rehab_protocol.h:
+../Inc/rehab_profiles.h:
 ../Src/../../libraries/RehabPulse/src/rehab_tx.h:

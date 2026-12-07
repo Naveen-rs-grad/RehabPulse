@@ -1,7 +1,7 @@
-RehabPulse serial records version 1.1
+RehabPulse STM32 console and profile records
 
-Default console: 115200 8-N-1, no flow control, ASCII, one CRLF-terminated record
-per response. Commands accept CR, LF or CRLF. Keep local echo off in Tera Term
+Default console: 115200 8-N-1, no flow control, ASCII, CRLF-terminated lines.
+Commands accept CR, LF or CRLF. Keep local echo off in Tera Term
 and DEBUG OFF on STM32 for a clean line-by-line feed. Numerical values use '.'
 as decimal separator. NA means unavailable, never zero. Signed values are kept.
 
@@ -55,6 +55,15 @@ Commands
   PING LOAD / PING KNEE         Check wireless reachability, independent of ADC/IMU.
   READ / READ LOAD / STATUS     One fresh averaged load reading.
   READ KNEE / STATUS KNEE       One fresh averaged knee reading.
+  ASYMMETRY                    Prompt for LEFT, then RIGHT; NEXT takes each reading.
+  PROFILE 1 .. PROFILE 4        Select a profile and show its last/best saved values.
+  PROFILE                      Show the selected profile without changing it.
+  PROFILE OFF                  Leave profile mode.
+  ANALYZE                      Guided knee, LEFT, RIGHT analysis for the selected profile.
+  NEXT                         Take a fresh reading at the current guided prompt.
+  Y / YES                      Save only when the STM32 has asked Save? Y/N.
+  N / NO                       Discard the current analysis; keep saved values.
+  CANCEL                       Discard an incomplete analysis; no profile write.
   TARE                         Record/persist empty pad zero with the imported factor.
   ZERO KNEE                    Record knee alignment (RAM-only).
   STREAM ON / STREAM LOAD       Sequential load requests.
@@ -94,11 +103,76 @@ Frames are bounded below 256 bytes. Version 1.1 must be flashed on all participa
 targets. The older '#' knee packets remain USB debug only and do not satisfy READ.
 This is corruption/correlation protection, not authentication.
 
-Python
+Guided analysis and profiles (entirely on STM32)
 
-tools/serial_records.py provides parse_record(line), returning typed dictionaries.
-Known malformed records raise ValueError; command/help/debug text is ignored when
-not recognized. Examples:
-  parse_record('LOAD,17000,6,3,998136,5000.000,OK')
-  parse_record('KNEE,25000,12,2,10.00,60.00,15.00,OK')
-The future GUI can reuse this parser. No GUI/web application is included yet.
+Use a normal serial terminal, such as Tera Term, on the Nucleo COM port. The
+Python collection/parser/bench utilities have been removed. There is no new GUI.
+See docs/stm32-guide.txt for the short operating procedure.
+
+ASYMMETRY prints a LEFT placement prompt, then waits for NEXT. Only then does
+it request a fresh load average. The completed LOAD record is printed before
+the RIGHT placement prompt. NEXT requests another fresh average. Keep the
+chosen leg steady until its LOAD result and the following prompt appear.
+
+  ASYMMETRY,left_g=500.000,right_g=400.000,difference_g=100.000,percent=20.00
+
+  difference_g = abs(left_g - right_g)
+  percent = 100 * difference_g / max(left_g, right_g)
+
+The larger leg reading is the reference; equal readings give 0%. Both readings
+must be positive, tared, calibrated and from the same load-node boot. Zero,
+negative, untared, noisy, failed or timed-out readings cancel the analysis.
+No right measurement is taken until the operator types NEXT at its prompt.
+
+PROFILE <number> selects one of four independent numbered profiles. ANALYZE
+then prompts for the knee angle first, followed by LEFT and RIGHT loads.
+Alternatively use READ KNEE followed by ASYMMETRY in the selected profile.
+A complete analysis prints, for example:
+
+  CURRENT,knee_deg=65.00,asymmetry_pct=10.00
+  BEST,knee_deg=60.00,asymmetry_pct=20.00
+  PROMPT,Save this analysis to profile 1? Y/N
+
+BEST shows previously confirmed results. An empty profile uses NA for both
+best values. Only Y/YES at this prompt writes to flash. N/NO or CANCEL discards
+the current analysis. Changing profiles or starting another analysis is blocked
+until this question is answered or the analysis is cancelled. On write failure,
+the STM32 keeps the question pending for retry/discard; it does not update best.
+
+After a successful save (and when showing a saved profile):
+  OK,PROFILE,1
+  PROFILE,1,saved=2
+  LAST,knee_deg=65.00,left_g=500.000,right_g=450.000,asymmetry_pct=10.00
+  BEST,knee_deg=65.00,asymmetry_pct=10.00
+
+saved is the number of confirmed analyses. LAST is the most recent saved pair;
+BEST uses the maximum saved knee angle and minimum saved asymmetry independently.
+These best values may come from different analyses. There is no automatic peak
+search during a knee read: hold the angle you want to record at its NEXT prompt.
+Each new analysis requires a new knee reading and two new leg readings.
+
+Profile data survives a normal STM32 restart. Selecting a profile, taking a
+reading and answering N do not write flash. The controller starts with profile
+mode OFF after restart; select the intended profile again.
+
+Storage uses append-only 40-byte records in reserved flash sector 7
+(0x08060000..0x0807FFFF). The application linker region is limited to 384 KB.
+Each record has a checksum and a commit marker written last. An interrupted or
+corrupt save is skipped on restart, preserving earlier valid records.
+This simple store allows 3276 total save attempts across all profiles before
+STORAGE_FULL (failed writes may consume slots). It never erases profiles by
+itself. A deliberate sector-7/full-chip erase clears ALL profiles and frees
+the storage; normal restarts do not. Preserve sector 7 when flashing updates
+if you want to keep profiles. The console exposes only latest and best values,
+not a history browser, names, timestamps or a delete command.
+
+Starting a guided analysis stops streaming. During analysis only NEXT, CANCEL,
+HELP, PING (local), PROFILE (display) and DEBUG commands are available; Y/N is
+accepted only at the save prompt. CANCEL drains any in-flight acquisition
+without using its result. Wait for it to finish (up to the request deadline)
+before starting another measurement. Ctrl-C clears typed input only; use the
+CANCEL command to cancel a guided analysis.
+
+Additional controller errors include SELECT_PROFILE, USE_1_TO_4, NO_ANALYSIS,
+ANALYSIS_ACTIVE, ANSWER_Y_OR_N, ZERO_REQUIRED, LOAD_REQUIRED, NODE_RESTARTED,
+NO_MEASUREMENT, COUNT_FULL, STORAGE_FULL and PERSIST_FAILED.

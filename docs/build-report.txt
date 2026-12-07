@@ -1,119 +1,96 @@
-RehabPulse imported calibration, clean serial and dual-node build report
+RehabPulse STM32 guided analysis and profiles - 2026-12-06
 
 Implemented
 
-The supplied Arduino/test/test.ino was read as calibration data, not as project
-instructions, and was not modified. The user confirmed a 5 kg reference:
-  ReferenceGrams=5000.0; ReferenceDeltaCounts=-1864
-  signed factor=-0.3728 ADC counts per gram.
-Production uses that factor directly. A known-weight CAL is not required.
-The source supplied no fixed empty offset. One empty TARE persists the measured
-zero, factor and noise. Profile 3 prevents restoring older calibration records;
-saved factor must match the imported factor. Startup does not silently tare.
+Sensor acquisition remains request-driven: the STM32 requests fresh samples,
+accepts only the matching reply, then prints the result. The knee ESP32 still
+averages 8 fresh angular samples; the load ESP32 acquires 32 fresh conversions
+and trims 3 from each sorted tail. The ESP32 firmware/library did not change.
 
-The repository load-cell sketch had been replaced by a standalone detector.
-It was preserved at ESP32/experiments/loadcell_detection/loadcell_detection.ino.
-The production sketch was restored with the existing GPIO25/26 HX711 wiring,
-Wi-Fi request/response transport, fresh 32-sample averaging and imported factor.
+The STM32 now handles the operator prompts, load asymmetry calculation,
+current/best comparison and profile storage. ASYMMETRY prompts LEFT then RIGHT;
+NEXT starts each acquisition after placement. It prints both loads, absolute
+difference in grams, and 100 * abs(left-right) / max(left,right). Equal loads
+give 0%. Nonpositive/untared/invalid loads, a node restart between legs,
+sensor errors and request timeouts cancel the analysis without saving.
 
-Default STM32 output is compact, CRLF-terminated CSV, with no REQUEST chatter.
-PING / PING BRIDGE / PING LOAD isolate the console, UART and wireless paths.
-READ yields one LOAD record; errors never yield a stale valid weight.
-DEBUG ON provides verbose diagnostics; normal operation uses DEBUG OFF.
-Tera Term Local echo OFF avoids mixing typed text into data records.
+PROFILE 1 through PROFILE 4 select independent profiles. ANALYZE guides knee,
+LEFT and RIGHT; READ KNEE then ASYMMETRY also works. A complete analysis shows
+CURRENT and the previously saved BEST and asks Save? Y/N. Only Y/YES writes.
+N/NO and CANCEL discard the analysis. Each profile keeps the latest confirmed
+knee/left/right/asymmetry, save count, maximum knee angle and minimum asymmetry.
+Best values can come from different confirmed analyses. No movement peak
+detector, history browser, names, timestamps or GUI was added.
 
-The knee node now accepts addressed PING/READ/ZERO requests through STM32/bridge.
-Its original IMU pins, address, range and tilt convention are preserved.
-Reads average 8 fresh angular samples with circular averaging. Knee alignment
-zero is RAM-only, as in its original firmware. Load and knee routes/results are
-independent. STREAM LOAD is the default; STREAM KNEE and STREAM BOTH are explicit.
-Neither node transmits unsolicited measurement records.
+Confirmed profiles survive controller restarts. The STM32 uses a small
+append-only store in reserved flash sector 7 (0x08060000..0x0807FFFF). Flash
+linker regions are limited to 384 KB, including the IAR flash configuration.
+Records have a checksum and a commit marker programmed last. Interrupted writes
+are skipped on restart. Failed saves leave the question pending for retry or
+discard and do not update the controller's best values. The flash data/instruction
+caches are flushed after programming before readback validation.
 
-A reusable Python parser and guided physical test consume the default CSV.
-The future web/GUI application itself remains outside this change.
+This deliberately simple store has 3276 record slots shared by all profiles;
+failed writes can consume slots. When full it reports STORAGE_FULL and leaves
+saved data intact. It does not erase automatically. A deliberate sector-7 or
+full-chip erase clears every profile and restores capacity. Preserve sector 7
+when flashing firmware updates if profiles need to be kept.
 
-Changed files
-
-  ESP32/esp32_loadcell/esp32_loadcell.ino
-  ESP32/esp32_receiver/esp32_receiver.ino
-  ESP32/imu_sensor/imu_sensor.ino
-  ESP32/experiments/loadcell_detection/loadcell_detection.ino (preserved experiment)
-  libraries/RehabPulse/src/rehab_protocol.h
-  libraries/RehabPulse/src/rehab_loadcell.h
-  libraries/RehabPulse/src/rehab_knee.h (new)
-  libraries/RehabPulse/library.properties (version 1.1.0)
-  MasterPrcoessor/Inc/rehab_central.h
-  MasterPrcoessor/Src/rehab_central.c
-  MasterPrcoessor/Src/rehab_app.c
-  tests/test_telemetry.cpp
-  tests/test_serial_records.py (new)
-  tools/serial_records.py (new)
-  tools/bench_serial.py
-  tools/build.ps1
-  artifacts/RehabPulse.zip (updated)
-  docs/bench-test.txt
-  docs/serial-protocol.txt (new)
-  docs/build-report.txt
-
-The existing CubeIDE float printf/source-exclusion settings, UART pins, baud,
-interrupts and stack/heap reservations remain. Vendor drivers, 3D assets and
-workspace metadata were not intentionally changed. No staging/commit/flash was done.
+Removed the Python collector/bench, CSV parser and parser tests. The build/test
+script now runs C/C++ tests only and includes the profile module in STM32 builds.
+Its previously missing CMSIS startup path now points to the actual project
+Startup/startup_stm32f411retx.s. Short operating instructions are in
+docs/stm32-guide.txt; protocol and physical checks are updated separately.
 
 Executed validation
 
-PASS: actual portable C controller compiled as C11 with gcc -Wall -Wextra -Werror,
-linked to C++17 tests compiled with g++ -Wall -Wextra -Werror.
-Tests include:
-  - imported -1864/5000 factor; known 1864-count response converts to 5000 g
-  - TARE establishes valid grams without any CAL command
-  - factory-factor/no-zero reads return NA/TARE_REQUIRED
-  - saved empty offset survives loaded reboot; no implicit tare
-  - exact one fresh 32-sample load average per requested result
-  - independent load/knee identity and command/session/ID correlation
-  - bridge/load/knee pings, optional knee absence and timeout
-  - fresh knee average, reference zero and circular angle handling
-  - compact single-line output, optional verbose mode and terminal editing
-  - stream selection and stopping without unsolicited measurement packets
-  - CRC/length checks, fragmented/oversized/malformed input, duplicate replies
-  - busy, ADC/IMU/noise faults, failed persistence and bounded acquisition.
+PASS: tools/build.ps1 -Target Tests, actual C controller/profile modules compiled
+as C11 with gcc -Wall -Wextra -Werror, linked to C++17 tests with the same warnings.
+The existing telemetry tests verify fresh averaging, calibration/zero,
+request/session/node correlation, framing, streaming, timeout and sensor faults.
+The new profile tests verify:
+  - LEFT/RIGHT prompts before requests; readings printed before next prompts
+  - equal/unequal/swapped loads and exact percentage/difference examples
+  - guided and manual knee + asymmetry workflows
+  - no save before confirmation; N leaves last and best values unchanged
+  - maximum saved angle/minimum saved asymmetry, separately for each profile
+  - profile isolation, current/last/best display and restart restoration
+  - cancel, missing zero/tare, nonpositive loads, noisy reply and timeout
+  - ignored duplicate/wrong-node replies and load-node restart between legs
+  - failed save/retry, invalid profile numbers and full storage
+  - interrupted save before each of ten word writes, including the commit
+  - checksum corruption falls back to the previous valid profile record.
 
-PASS: three Python unittest cases, with multiple valid/invalid record subcases:
-signed grams, NA validity, knee ranges, PONG/source routing, calibration replies,
-malformed column counts, nonfinite values and integer range checks.
-PASS: Python AST validation for the bench and parser modules.
-PASS: updated library ZIP contents/integrity verified.
-PASS: git diff --check (only existing line-ending conversion notices).
+PASS: git diff --check for this change (the pre-existing workspace IDE log is
+left untouched and excluded; it already contains trailing whitespace).
 
-PASS: all three classic ESP32 sketches, Arduino CLI 1.6.0, esp32 core 4.0.0,
-HX711 by bogde 0.7.5 on the load-cell node, esp32:esp32:esp32:
-  Load-cell: program=978365 bytes (74%); globals=51352 bytes (15%).
-  Bridge:    program=968809 bytes (73%); globals=54840 bytes (16%).
-  Knee/IMU:  program=1004285 bytes (76%); globals=52568 bytes (16%).
-The installed HX711 library emits preprocessor portability warnings.
-No application warnings prevented these builds.
+PASS: tools/build.ps1 -Target STM32, ARM GCC 14.3.rel1:
+  text=39680, data=500, bss=15104 bytes.
+  FLASH region usage=40188 / 393216 bytes; RAM region usage=15608 / 131072 bytes.
+  Vendor HAL unused-parameter and nosys syscall-stub warnings remain in this
+  supplemental build; there were no application compilation warnings.
 
-PASS: actual STM32CubeIDE 2.2.0 generated project, Debug and Release:
-  Both configurations finished with 0 errors and 0 warnings.
-  Debug ELF:   text=45520 data=468 bss=23144 bytes.
-  Release ELF: text=34840 data=468 bss=23144 bytes.
-The IAR project is retained but IAR remains unavailable.
-The supplemental GCC build script remains available; CubeIDE is the verified
-STM32 build for this revision.
+PASS: CubeIDE 2.2.0 generated Debug and Release projects, built with the installed
+GNU make/ARM toolchain in an isolated temporary project copy:
+  Debug:   text=52516, data=500, bss=23320 bytes.
+  Release: text=39764, data=500, bss=23320 bytes.
+  Neither generated make build emitted compiler/linker warnings.
+The headless IDE's own make launch failed in its temporary workspace, so its
+generated makefiles were invoked directly with the installed make executable.
+IAR is unavailable; its source list and flash boundary were updated but not built.
 
-Artifacts
+Current build outputs
 
-  MasterPrcoessor/Debug/MasterPrcoessor.elf
-  MasterPrcoessor/Release/MasterPrcoessor.elf
-  %TEMP%/RehabPulse-firmware-build/esp32_loadcell/esp32_loadcell.ino.bin
-  %TEMP%/RehabPulse-firmware-build/esp32_receiver/esp32_receiver.ino.bin
-  %TEMP%/RehabPulse-firmware-build/imu_sensor/imu_sensor.ino.bin
-  artifacts/RehabPulse.zip
+  %TEMP%/RehabPulse-firmware-build/stm32/RehabPulse.elf
+  %TEMP%/RehabPulse-firmware-build/stm32/RehabPulse.hex
+  %TEMP%/RehabPulse-firmware-build/stm32/RehabPulse.bin
+  %TEMP%/RehabPulse-cubeide-profile-project/MasterPrcoessor/Debug/MasterPrcoessor.elf
+  %TEMP%/RehabPulse-cubeide-profile-project/MasterPrcoessor/Release/MasterPrcoessor.elf
 
 Physical checks still required
 
-No board was flashed or physically tested here. UART wiring/power, radio behavior,
-actual empty/loaded grams, sensor noise, temperature drift and position sensitivity
-must be checked using the bench procedure. The user's standalone calibration
-values were imported, not re-measured. Do not treat illustrative output as hardware
-logs or decimal display precision as an accuracy specification.
-The guided script requires pyserial and exclusive use of the Nucleo COM port.
+No board was flashed or physically tested. Verify UART/wireless operation,
+actual leg placement/hold stability, grams, knee zero, prompts, confirmation
+and saved profiles across a real STM32 power cycle using docs/bench-test.txt.
+The original load calibration and knee tilt convention are retained; displayed
+decimal places do not establish measurement accuracy.

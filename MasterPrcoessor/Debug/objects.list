@@ -15,6 +15,7 @@
 "./Src/main.o"
 "./Src/rehab_app.o"
 "./Src/rehab_central.o"
+"./Src/rehab_profiles.o"
 "./Src/stm32f4xx_hal_msp.o"
 "./Src/stm32f4xx_it.o"
 "./Src/syscalls.o"

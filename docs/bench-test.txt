@@ -14,7 +14,7 @@ No known-weight CAL step is required. The test sketch did not supply a fixed
 empty offset: it measured zero at startup. Production deliberately does not
 silently zero a loaded pad. Run TARE with the empty assembled pad once; that
 saves the offset, imported factor and measured spread. Later boots restore them.
-Profile 3 rejects old calibration records; the saved factor must match the
+Load calibration format 3 rejects old calibration records; the saved factor must match the
 imported factor to be restored. If sensors/wiring/platform/reference values
 change, update the constants/profile and establish an empty zero again.
 
@@ -44,8 +44,8 @@ Build, library update and flash
    the libraries directory. The ZIP includes the new rehab_knee.h.
 3. From the repository root:
      powershell -ExecutionPolicy Bypass -File tools/build.ps1 -Target All
-   ESP32 target builds all three ESP32 sketches; Tests runs C/C++ and Python
-   tests. STM32 target builds the supplemental ARM GCC image.
+   ESP32 target builds all three ESP32 sketches; Tests runs the C/C++ sensor,
+   controller and profile tests. STM32 target builds the ARM GCC image.
 4. Upload the updated bridge sketch, then production load-cell sketch.
    Select ESP32 Dev Module and the correct USB port for each board.
    Disconnect an external 5 V feed before powering a development board from USB.
@@ -186,21 +186,47 @@ Load-only streaming remains the default. An absent selected node yields an
 explicit timeout, after which the controller can proceed to the next selected
 node; it cannot hang indefinitely.
 
-Automated physical bench
+Test 7: guided load asymmetry (STM32 only)
 
-Install pyserial in your Python environment, then:
-  python tools/bench_serial.py --port COM3 --grams 5000 --tolerance 300 --tare --log bench-log.txt
-Choose the real port, actual test mass and acceptable tolerance. The tolerance
-is an operator-selected acceptance band, not a claimed sensor specification.
---tare records the empty zero; it does NOT recalibrate the known-weight factor.
-On subsequent checks omit --tare to verify the saved offset. Add --knee to test
-the updated knee node. The script logs actual timestamped serial responses and
-checks UART, wireless reachability, empty/loaded grams, outage and loaded reboot.
-It has not been run on physical hardware here.
+Use Tera Term; no Python collector or interpreter is needed. STREAM OFF first.
+TARE the empty pad before the test. Type ASYMMETRY. Expect a LEFT leg placement
+prompt, without a measurement yet. Place the left test load and type NEXT.
+Hold it steady until LOAD and the RIGHT placement prompt arrive. Replace it
+with the right test load and type NEXT. Expect the second LOAD, then ASYMMETRY.
+For illustrative 500 g and 400 g readings the difference is 100 g and 20%.
+The percentage uses the larger reading as reference. Equal readings give 0%.
+Actual results depend on the calibrated hardware; these are not hardware logs.
+Try an empty/negative load or unplug the node: expect an error and cancellation,
+with no result saved. CANCEL aborts a guided analysis; it drains an in-flight
+read before allowing another request.
 
-Future GUI/logger integration
+Test 8: profiles and explicit confirmation
 
-Use tools/serial_records.py to parse the default CSV into typed Python records.
-It does not open serial ports or create a web/GUI application. Details and column
-definitions are in docs/serial-protocol.txt. The human terminal and a future
-logger should not open the same COM port simultaneously.
+Complete the load tare and knee reference zero first. Then type:
+  PROFILE 1
+  ANALYZE
+  NEXT          Hold the desired knee angle. Wait for KNEE and the LEFT prompt.
+  NEXT          Place LEFT, hold steady. Wait for LOAD and the RIGHT prompt.
+  NEXT          Replace with RIGHT, hold steady. Wait for the result.
+
+Expect CURRENT and BEST (NA before the first saved analysis), then a Save? Y/N
+question. Type N. PROFILE must still show saved=0. Repeat and type Y instead.
+Expect saved=1 with LAST and BEST. Change the angle/loads, repeat the analysis,
+and verify LAST tracks the latest confirmed analysis, best knee never decreases,
+and best asymmetry never increases. Declining an improved result must leave
+both best values unchanged. An incomplete/failed analysis cannot be saved.
+Also check PROFILE 2 through PROFILE 4 remain independent.
+
+Test 9: restart and saved profiles
+
+Restart only the STM32, select PROFILE 1 again, and check its LAST/BEST/save
+count are preserved. Profile mode starts OFF to avoid choosing the wrong user.
+Restarting the knee ESP32 still requires ZERO KNEE again before another analysis.
+Use ANALYZE again, or READ KNEE followed by ASYMMETRY, for each new saved pair.
+The flash store supports 3276 total save attempts and reports STORAGE_FULL
+without erasing old results. Preserve sector 7 when flashing firmware updates;
+a deliberate sector-7/full-chip erase clears all profiles.
+
+docs/stm32-guide.txt is the short operating guide. docs/serial-protocol.txt
+defines the records, formula, commands and storage limits. These physical
+checks still need to be performed on the actual boards.
