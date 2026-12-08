@@ -242,3 +242,45 @@ VALIDATION in STM32 main processor:
 | CRC and format | `rp_parse()` checks the checksum, `RP1` format, field count, and numeric values |
 | Message type | Accept only `M` — load, `K` — knee, or `R` — command result |
 
+
+## Networking
+
+### Stage 1
+Stage 1 is about getting a sensor onto the RehabPulse Wi-Fi network and ready to receive a command.
+
+The bridge ESP32 (BR01) acts as the AP, or access point. It creates a Wi-Fi network named RehabPulse-Test on channel 1.
+- SSID is the network name: RehabPulse-Test.
+- Channel is the radio channel the devices use to communicate.
+- STA means station. That’s the role of the load-cell ESP32 because it joins the network created by the bridge.
+
+1. Scan: LC01 listens for nearby Wi-Fi networks and finds the SSID RehabPulse-Test.
+2. Associate: LC01 asks to join that access point, and BR01 accepts it as a Wi-Fi station.
+3. WPA2 key exchange: Using their configured Wi-Fi credentials, the devices establish the keys that protect wireless traffic between them.
+
+-> At this point the wifi link is established
+
+The bridge also runs a DHCP server. Its job is to assign network settings to stations as they join.
+
+| Message | Direction | Meaning |
+|---|---|---|
+| **Discover** | Sensor → network | “Is there a DHCP server that can give me an address?” |
+| **Offer** | Bridge → sensor | “I can offer you `192.168.4.2`.” |
+| **Request** | Sensor → network | “I’d like to use the offered `192.168.4.2`.” |
+| **Acknowledge** | Bridge → sensor | “Confirmed. You may use that address.” |
+
+The slide also mentions ARP. That’s the mechanism the networking stack uses when it needs to translate a local IPv4 address into a Wi-Fi MAC address. It runs as needed in the background.
+
+LC01 has joined the secured Wi-Fi network, received its IP settings, and is listening for commands on UDP port 4210. No load-cell reading has been requested yet. The remaining job for Stage 2 is for the bridge’s RehabPulse code to learn “node LC01 is reachable at this IP.”
+
+### Stage 2
+
+Stage 2 is where the bridge learns the current IP address of your load-cell node, LC01. At the end of Stage 1, the sensor has joined Wi-Fi and is listening on UDP port 4210. Now the STM32 asks, “Is the load-cell node online?”
+
+Bridge → sensor nodes by broadcast. The bridge sends a UDP packet to 192.168.4.255:4210. Broadcast means both the load-cell and knee ESP32s can receive it. Inside the packet, the target is LC01. The load-cell node recognizes its ID and handles the command. The knee node sees a different ID and ignores it.
+
+Load-cell node → bridge by unicast. LC01 sends PING OK directly to the bridge at 192.168.4.1:4210. Unicast means this reply has one destination. The sensor already has the bridge’s address from Stage 1, and it can also see the sender’s address on the incoming command.
+
+The bridge learns the mapping and forwards the reply. Suppose LC01 was assigned 192.168.4.2. When the bridge receives the reply, it combines two pieces of information from that same packet:
+
+
+### Stage 3
