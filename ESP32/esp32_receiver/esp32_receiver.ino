@@ -12,10 +12,10 @@ RpLine uartLine={};
 RpTx uartTx={};
 struct Route { IPAddress ip; uint32_t seen=0; bool known=false; } routes[2];
 uint32_t bridgeBoot=0,badRadio=0,badUart=0;
-void queueController(const char *frame) {
+void queueController(const char *frame) { //Stores messages in a waiting queue for tx to STM32
     char line[RP_CAP+1]; size_t n=strlen(frame);
     if (n>=RP_CAP) return;
-    memcpy(line,frame,n); line[n++]='\n'; rp_tx_put(&uartTx,line,n);
+    memcpy(line,frame,n); line[n++]='\n'; rp_tx_put(&uartTx,line,n); //copies to UART buffer, not send
 }
 void pollController() {
     for (unsigned i=0;i<512 && controller.available();++i) {
@@ -46,13 +46,13 @@ void pollController() {
     }
 }
 void pollWireless() {
-    for (unsigned i=0;i<8;++i) {
-        int length=udp.parsePacket(); if (length<=0) break;
-        if (length>=RP_CAP) { ++badRadio; udp.clear(); continue; }
-        char frame[RP_CAP]; int n=udp.read(frame,sizeof(frame)-1);
+    for (unsigned i=0;i<8;++i) { //Limiting to process 8 UDP messages
+        int length=udp.parsePacket(); if (length<=0) break; //udp.parsePacket() — “Has a UDP message arrived?”
+        if (length>=RP_CAP) { ++badRadio; udp.clear(); continue; } // bad radio - code increments it when an incoming message fails a check—for example, it is oversized, incompletely read, or has invalid contents.
+        char frame[RP_CAP]; int n=udp.read(frame,sizeof(frame)-1); //udp.read() copies the message into frame
         if (n!=length) { ++badRadio; continue; }
-        frame[n]=0; RpPacket p;
-        if (rp_parse(frame,(size_t)n,&p) && (p.type=='M' || p.type=='K' || p.type=='R') &&
+        frame[n]=0; RpPacket p; // RpPacket- message data structure
+        if (rp_parse(frame,(size_t)n,&p) && (p.type=='M' || p.type=='K' || p.type=='R') && //K - knee node
             strcmp(p.node,RP_BRIDGE) && udp.remotePort()==RP_UDP_PORT) {
             unsigned index=!strcmp(p.node,RP_KNEE) ? 1 : 0;
             routes[index].ip=udp.remoteIP(); routes[index].seen=millis(); routes[index].known=true;
@@ -69,7 +69,7 @@ void setup() {
     controller.setRxBufferSize(1024);
     controller.begin(RP_UART_BAUD,SERIAL_8N1,RP_BRIDGE_RX,RP_BRIDGE_TX);
     bridgeBoot=esp_random(); if (!bridgeBoot) bridgeBoot=1;
-    WiFi.mode(WIFI_AP);
+    WiFi.mode(WIFI_AP); //Wifi access point
     if (!WiFi.softAP(RP_SSID,RP_PASSWORD,RP_WIFI_CHANNEL) || !udp.begin(RP_UDP_PORT)) {
         Serial.println("Bridge network startup failed"); return;
     }

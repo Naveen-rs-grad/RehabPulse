@@ -80,7 +80,7 @@ static inline int rp_code(const char *s) {
            !strcmp(s,"NOISY") || !strcmp(s,"TIMEOUT") || !strcmp(s,"SATURATED") ||
            !strcmp(s,"PERSIST_FAILED") || !strcmp(s,"OLD_BOOT") || !strcmp(s,"SENSOR_ERROR");
 }
-static inline int rp_parse(const char *in, size_t len, RpPacket *p) {
+static inline int rp_parse(const char *in, size_t len, RpPacket *p) { //Parser - to extract info
     char buffer[RP_CAP], *t[14];
     if (len < 12 || len >= RP_CAP || memchr(in, 0, len)) return 0;
     if (in[len-5] != '*') return 0;

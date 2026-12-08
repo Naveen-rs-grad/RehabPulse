@@ -6,10 +6,9 @@
 #include <rehab_network.h>
 #include <rehab_knee.h>
 
-// Existing IMU pins, address, range and tilt convention are preserved.
 constexpr uint8_t IMU_ADDR=0x68;
 constexpr int THIGH_SDA=21,THIGH_SCL=22,SHIN_SDA=32,SHIN_SCL=33;
-constexpr uint32_t I2C_CLOCK=100000;
+constexpr uint32_t I2C_CLOCK=100000; //100 kHz.
 WiFiUDP udp;
 rehab::Knee *node;
 bool sensorsReady=false,udpReady=false,wasConnected=false;
@@ -26,7 +25,7 @@ bool readRegister(TwoWire &bus, uint8_t address, uint8_t reg, uint8_t &value) {
   bus.write(reg);
   if (bus.endTransmission(false) != 0) return false;
   if (bus.requestFrom(address, size_t(1)) != 1) return false;
-  value = bus.read();
+  value = bus.read();//For the address mentioned it gets the value
   return true;
 }
 
@@ -45,7 +44,8 @@ bool initIMU(TwoWire &bus, const char *name) {
     Serial.printf("IMU %s: expected MPU6050 identity 0x68; check module and SDA/SCL wiring\n", name);
     return false;
   }
-  if (!writeRegister(bus, 0x6B, 0x00)) {  // Wake sensor
+  //0x6B is the power management register
+  if (!writeRegister(bus, 0x6B, 0x00)) {  // Wake sensor, On this bus, write the value 0x00 into the sensor’s register 0x6B
     Serial.printf("IMU %s: wake register write failed\n", name);
     return false;
   }
@@ -63,7 +63,7 @@ bool readTilt(TwoWire &bus, float &angle) {
   if (bus.endTransmission(false) != 0) return false;
 
   uint8_t data[6];
-  if (bus.requestFrom(IMU_ADDR, sizeof(data)) != sizeof(data)) {
+  if (bus.requestFrom(IMU_ADDR, sizeof(data)) != sizeof(data)) { //asks the sensor for six consecutive bytes, starting at the register selected earlier.
     return false;
   }
 
@@ -71,11 +71,12 @@ bool readTilt(TwoWire &bus, float &angle) {
     data[i] = bus.read();
   }
 
+  //0,1 -> acceleration X, 2,3 -> acceleration Y, 4,5 -> acceleration Z
   // The MPU6050 sends each signed axis value high byte first.
   int16_t ax = (int16_t)((data[0] << 8) | data[1]);
   int16_t az = (int16_t)((data[4] << 8) | data[5]);
 
-  angle = atan2f(-(float)ax, (float)az) * 180.0f / PI;
+  angle = atan2f(-(float)ax, (float)az) * 180.0f / PI; //* 180.0f / PI - converts radians into degrees.
   return true;
 }
 
@@ -87,14 +88,14 @@ float normalizeAngle(float angle) {
 
 
 void sendPacket(const RpPacket &packet) {
-    if (!udpReady || WiFi.status()!=WL_CONNECTED) return;
+    if (!udpReady || WiFi.status()!=WL_CONNECTED) return; //Checks the connect before sending
     char frame[RP_CAP];
     if (rp_format(&packet,frame) && udp.beginPacket(WiFi.gatewayIP(),RP_UDP_PORT)) {
         udp.write(reinterpret_cast<const uint8_t *>(frame),strlen(frame)); udp.endPacket();
-    }
+    } //Packet -> text message , send using UDP
 }
 bool initSensor(TwoWire &bus, const char *name, int sda, int scl) {
-    if (!bus.begin(sda,scl,I2C_CLOCK)) {
+    if (!bus.begin(sda,scl,I2C_CLOCK)) { //wire.begin which configuers the I2C
         Serial.printf("IMU %s: I2C bus start failed (SDA=%d SCL=%d)\n",name,sda,scl);
         return false;
     }
@@ -113,17 +114,18 @@ bool initSensor(TwoWire &bus, const char *name, int sda, int scl) {
     return ready;
 }
 bool initSensors() {
-    bool thigh=initSensor(Wire,"thigh",THIGH_SDA,THIGH_SCL);
+  //Each wire handles a separate bus for I2C comm
+    bool thigh=initSensor(Wire,"thigh",THIGH_SDA,THIGH_SCL); //both users have same I2C address, uses wire(thigh) & wire1(shin) having separate I2C bus - wires are from wire library
     bool shin=initSensor(Wire1,"shin",SHIN_SDA,SHIN_SCL);
     Serial.printf("IMU thigh=%s shin=%s\n",thigh ? "OK" : "ERROR",shin ? "OK" : "ERROR");
     return thigh && shin;
 }
 void setup() {
-    Serial.begin(115200);
+    Serial.begin(115200); //Prints for debug purpose - view in serial prints
     Serial.printf("KNEE IMU diagnostics v2 | thigh SDA=%d SCL=%d | shin SDA=%d SCL=%d\n",
         THIGH_SDA,THIGH_SCL,SHIN_SDA,SHIN_SCL);
-    static rehab::Knee engine(esp_random()); node=&engine; node->reply=sendPacket;
-    WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(true); WiFi.begin(RP_SSID,RP_PASSWORD);
+    static rehab::Knee engine(esp_random()); node=&engine; node->reply=sendPacket; //SW object to measure knee measurments
+    WiFi.mode(WIFI_STA); WiFi.setAutoReconnect(true); WiFi.begin(RP_SSID,RP_PASSWORD); //STA - Station, setting the node to act as station(joins an exisiting wifi nw), Auto reconnect enabled to reconnect if wifi is dropped
     sensorsReady=initSensors();
     Serial.printf("KNEE MAC=%s boot=%lu | request READ KNEE / ZERO KNEE through STM32\n",
         WiFi.macAddress().c_str(),(unsigned long)node->boot);
@@ -143,7 +145,7 @@ void loop() {
         }
         char frame[RP_CAP]; int n=udp.read(frame,sizeof(frame)); RpPacket p;
         if (n==length && rp_parse(frame,(size_t)n,&p) && p.type=='C' &&
-            !strcmp(p.node,RP_KNEE)) node->command(p,now);
+            !strcmp(p.node,RP_KNEE)) node->command(p,now); //Commands has PING, READ & ZERO
     }
     if (!sensorsReady && now-lastInit>=5000) {
         lastInit=now; sensorsReady=initSensors();

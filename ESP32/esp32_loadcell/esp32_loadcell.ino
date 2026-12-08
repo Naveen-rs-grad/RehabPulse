@@ -13,7 +13,6 @@
 constexpr double REFERENCE_GRAMS = 5000.0;
 constexpr long REFERENCE_DELTA_COUNTS = -1864L;
 constexpr double CALIBRATION_COUNTS_PER_GRAM = REFERENCE_DELTA_COUNTS / REFERENCE_GRAMS;
-// The test sketch measured zero at runtime; it supplied no fixed empty offset.
 // One explicit empty-pad TARE records it. Factor AND zero survive reboot.
 constexpr uint32_t CALIBRATION_PROFILE = 3;
 
