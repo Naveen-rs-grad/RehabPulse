@@ -89,6 +89,19 @@ sequenceDiagram
 
 If the receiver does not yet know the load cell’s IP—or its stored address is stale—it broadcasts the command to 192.168.4.255. The destination identifier LC01 tells the load cell to handle it.
 
+The receiver validates messages through two paths:
+- pollWireless() — responses arriving from sensor nodes over UDP.
+- pollController() — commands arriving from the STM32 over UART.
+
+VALIDATION in reciver node:
+| Validation | Example |
+|---|---|
+| **CRC matches** | Recalculate the checksum and compare it with `*HHHH` |
+| **Correct protocol** | First field must be `RP1` |
+| **Correct structure** | Expected field count, recognized node identifier, no empty fields |
+| **Valid numeric values** | Reject invalid numbers, infinity, and NaN |
+| **Allowed values and relationships** | Flags must be `0/1`; calibrated knee angle must be `0–180°`; load calibration requires tare |
+
 ## Knee node
 
 | Sensor | ESP32 data pin, SDA | ESP32 clock pin, SCL |
@@ -198,3 +211,34 @@ The project reserves flash sector 7, starting at 0x08060000, with 128 KB availab
 Each save appends a new record, preserving earlier records. On startup, the code scans flash, checks the completion markers and checksums, and restores the latest valid record for each profile. An incomplete save can therefore be ignored while the previous valid result remains available.
 
 When the reserved area fills, it reports STORAGE_FULL; the current implementation does not automatically erase it.
+
+```
+User types STREAM BOTH and presses Enter
+                  ↓
+USART2 interrupt callbacks buffer the received bytes
+                  ↓
+Main loop processes the bytes and recognizes the complete command
+                  ↓
+command() enables streaming and sets streamMask = 3
+                  ↓
+RehabCentral_Poll() starts a load READ
+                  ↓
+After completion and the scheduled delay, it starts a knee READ
+                  ↓
+The cycle repeats
+```
+
+Queuing operation for UART buffers are managed by the arduino lib but in STM we implemented a ring buffer of 512 bytes
+
+The buffer is filled by the UART tx handler in stm and by the library in esp32
+
+The STM32 checks both message integrity and whether the response belongs to the request it is waiting for. It then applies additional checks before analysis or storage.
+
+VALIDATION in STM32 main processor:
+| Check | What it verifies |
+|---|---|
+| Complete line | Wait until the terminating newline arrives |
+| Buffer/character limits | Reject oversized or malformed lines |
+| CRC and format | `rp_parse()` checks the checksum, `RP1` format, field count, and numeric values |
+| Message type | Accept only `M` — load, `K` — knee, or `R` — command result |
+

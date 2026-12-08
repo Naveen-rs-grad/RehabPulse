@@ -128,7 +128,7 @@ static void confirmSave(RehabCentral *c) {
     console(c,"OK,PROFILE,%u",c->profile);
     clearAnalysis(c); showProfile(c);
 }
-static int startRequest(RehabCentral *c,const char *node,const char *op,double mass,unsigned mode,uint32_t now) {
+static int startRequest(RehabCentral *c,const char *node,const char *op,double mass,unsigned mode,uint32_t now) { //c points to the STM32 controller’s state.
     if (c->nextId==UINT32_MAX) {
         error(c,"STM32",op,0,"ID_EXHAUSTED"); c->streaming=0; return 0;
     }
@@ -141,7 +141,7 @@ static int startRequest(RehabCentral *c,const char *node,const char *op,double m
     char wire[RP_CAP+1];
     if (!rp_format(&request,wire)) return 0;
     size_t len=strlen(wire); wire[len++]='\n';
-    if (!c->emit(1,wire,len)) {
+    if (!c->emit(1,wire,len)) { //emit puts the bytes to bridge queue
         error(c,"STM32",op,request.id,"TX_FULL"); c->nextPollAt=now+1000; return 0;
     }
     c->pending=request; c->pendingAt=now; c->waiting=1; c->responseMode=mode;
@@ -154,7 +154,7 @@ void RehabCentral_Init(RehabCentral *c,uint32_t session,RehabEmit emit) {
     c->streamMask=1;
     console(c,"READY,STM32,115200");
 }
-void RehabCentral_Poll(RehabCentral *c,uint32_t now) {
+void RehabCentral_Poll(RehabCentral *c,uint32_t now) { //central is the structure holding the STM32 application’s current state: pending request, latest readings, streaming settings, profiles, and so on.
     if (c->waiting && now-c->pendingAt>=RP_COMMAND_MS) {
         error(c,"STM32",c->pending.op,c->pending.id,"TIMEOUT");
         if (c->verbose && c->responseMode==1) showMeasurement(c,"STATUS",now);
@@ -284,7 +284,7 @@ void RehabCentral_ConsoleByte(RehabCentral *c,uint8_t byte,uint32_t now) {
     if (byte=='\t') byte=' ';
     if (byte=='\r') byte='\n';  // CR, LF and CRLF all submit once.
     int complete=rp_line_byte(&c->consoleLine,byte);
-    if (complete==1) command(c,c->consoleLine.data,now);
+    if (complete==1) command(c,c->consoleLine.data,now);//Command line complete, command() - selects the destination and operation
     else if (complete<0) error(c,"STM32","CONSOLE",0,"LINE_TOO_LONG_OR_INVALID");
 }
 void RehabCentral_BridgeByte(RehabCentral *c,uint8_t byte,uint32_t now) {

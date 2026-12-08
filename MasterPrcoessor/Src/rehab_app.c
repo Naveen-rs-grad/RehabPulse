@@ -34,7 +34,7 @@ static int saveProfile(unsigned number,const RehabProfile *profile) {
 }
 
 static int emit(int toBridge,const char *data,size_t n) {
-    return rp_tx_put(toBridge ? &bridge.tx : &console.tx,data,n);
+    return rp_tx_put(toBridge ? &bridge.tx : &console.tx,data,n); //0-> rx bridge, 1-> console input
 }
 static void rxComplete(Port *port) {
     uint16_t next=(uint16_t)((port->head+1)%sizeof(port->data));
